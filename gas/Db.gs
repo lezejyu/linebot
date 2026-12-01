@@ -1,0 +1,128 @@
+/**
+ * 資料表：每張工作表第一列是欄位名稱，其餘每列一筆資料，全部以文字格式儲存
+ * （避免 Google Sheet 把「2-1」自動轉成日期）。
+ */
+
+const UNITS = ['2-1', '2-2', '2-3', '3-1', '3-2', '3-3', '4-1', '4-2', '4-3', '5-1', '5-2', '5-3'];
+const POSITIONS = ['主任委員', '財務委員', '監察委員'];
+
+const SCHEMA = {
+  households: ['unit', 'head_user_id', 'contact_user_id', 'code_hash', 'code_issued_at', 'code_issued_by', 'updated_at'],
+  members: ['user_id', 'unit', 'name', 'phone', 'relation', 'joined_at', 'left_at'],
+  invites: ['token_hash', 'unit', 'created_by', 'created_at', 'expires_at', 'used_by', 'used_at'],
+  positions: ['position', 'user_id', 'since', 'until'],
+  audit: ['ts', 'actor', 'action', 'target', 'detail'],
+};
+
+/**
+ * 第一次部署時，在 Apps Script 編輯器手動執行一次。
+ * 會建立資料試算表、產生登記碼雜湊用的 salt，並寫入 12 戶。
+ */
+function setup() {
+  let ss;
+  const existing = props.getProperty('SHEET_ID');
+  if (existing) {
+    ss = SpreadsheetApp.openById(existing);
+  } else {
+    ss = SpreadsheetApp.create('樂澤居系統資料');
+    props.setProperty('SHEET_ID', ss.getId());
+  }
+  if (!props.getProperty('CODE_SALT')) props.setProperty('CODE_SALT', Utilities.getUuid() + Utilities.getUuid());
+
+  Object.keys(SCHEMA).forEach((name) => {
+    let sh = ss.getSheetByName(name);
+    if (!sh) sh = ss.insertSheet(name);
+    sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).setNumberFormat('@');
+    sh.getRange(1, 1, 1, SCHEMA[name].length).setValues([SCHEMA[name]]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  });
+  const blank = ss.getSheetByName('工作表1') || ss.getSheetByName('Sheet1');
+  if (blank && ss.getSheets().length > 1) ss.deleteSheet(blank);
+
+  const households = table_('households');
+  const have = new Set(households.rows.map((r) => r.unit));
+  UNITS.filter((u) => !have.has(u)).forEach((unit) => households.append({ unit: unit, updated_at: now_() }));
+
+  console.log('完成。資料試算表：' + ss.getUrl());
+}
+
+function ss_() {
+  const id = props.getProperty('SHEET_ID');
+  if (!id) throw new Error('尚未執行 setup()');
+  return SpreadsheetApp.openById(id);
+}
+
+/** 讀取整張表，回傳列物件；每列帶 _row（試算表列號）供更新用 */
+function table_(name) {
+  const sh = ss_().getSheetByName(name);
+  const header = SCHEMA[name];
+  const last = sh.getLastRow();
+  const values = last > 1 ? sh.getRange(2, 1, last - 1, header.length).getValues() : [];
+  const rows = values.map((r, i) => {
+    const o = { _row: i + 2 };
+    header.forEach((h, j) => (o[h] = r[j] === null || r[j] === undefined ? '' : String(r[j])));
+    return o;
+  });
+  return {
+    rows: rows,
+    append(obj) {
+      const line = header.map((h) => (obj[h] === undefined ? '' : String(obj[h])));
+      const row = sh.getLastRow() + 1;
+      sh.getRange(row, 1, 1, header.length).setNumberFormat('@').setValues([line]);
+      const o = Object.assign({ _row: row }, obj);
+      rows.push(o);
+      return o;
+    },
+    update(rowObj, changes) {
+      Object.assign(rowObj, changes);
+      const line = header.map((h) => (rowObj[h] === undefined ? '' : String(rowObj[h])));
+      sh.getRange(rowObj._row, 1, 1, header.length).setNumberFormat('@').setValues([line]);
+      return rowObj;
+    },
+  };
+}
+
+/** 寫入資料時一律包在鎖裡，避免兩個人同時操作造成重複或覆蓋 */
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new AppError('busy', '系統忙碌中，請稍後再試');
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function audit_(actor, action, target, detail) {
+  table_('audit').append({ ts: now_(), actor: actor, action: action, target: target || '', detail: detail ? JSON.stringify(detail) : '' });
+}
+
+function now_() {
+  return new Date().toISOString();
+}
+
+function hash_(value) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, props.getProperty('CODE_SALT') + value, Utilities.Charset.UTF_8);
+  return bytes.map((b) => ('0' + (b & 0xff).toString(16)).slice(-2)).join('');
+}
+
+/** 隨機碼：去掉容易看錯的 0/O、1/I/L */
+function randomCode_(length) {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let out = '';
+  while (out.length < length) {
+    const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid());
+    for (let i = 0; i < bytes.length && out.length < length; i++) {
+      const v = bytes[i] & 0xff;
+      if (v < 248) out += alphabet[v % alphabet.length]; // 248 = 31 × 8，避免取餘數造成的偏差
+    }
+  }
+  return out;
+}
+
+function adminIds_() {
+  return String(props.getProperty('ADMIN_USER_IDS') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}

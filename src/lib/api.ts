@@ -1,6 +1,11 @@
 import { initLiff } from './liff'
+import { mockCall } from './mockApi'
+import type { Api } from './types'
 
 const GAS_URL = import.meta.env.VITE_GAS_URL as string | undefined
+
+/** 沒設定 VITE_GAS_URL 時使用瀏覽器內的模擬後端，方便只開前端開發 */
+export const usingMockBackend = !GAS_URL
 
 export class ApiError extends Error {
   code: string
@@ -10,23 +15,39 @@ export class ApiError extends Error {
   }
 }
 
+type Payload<K extends keyof Api> = Parameters<Api[K]>[0]
+
 /**
  * 呼叫 GAS 後端。
  * - 每次都附上 LIFF ID token，GAS 端驗證後才知道是誰在操作。
  * - 用 text/plain 送 JSON，避免瀏覽器對 GAS 發出 CORS 預檢請求（GAS 不支援 OPTIONS）。
  */
-export async function callApi<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
-  if (!GAS_URL) throw new ApiError('no_backend', '尚未設定 VITE_GAS_URL')
+export async function api<K extends keyof Api>(action: K, ...args: Payload<K> extends undefined ? [] : [Payload<K>]): Promise<ReturnType<Api[K]>> {
+  const payload = (args[0] ?? {}) as Record<string, unknown>
+  const { idToken, profile } = await initLiff()
 
-  const { idToken } = await initLiff()
-  const res = await fetch(GAS_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, idToken, payload }),
-  })
+  if (!GAS_URL) {
+    try {
+      return (await mockCall(profile.userId, profile.displayName, action, payload)) as ReturnType<Api[K]>
+    } catch (err) {
+      const e = err as { code?: string; message?: string }
+      throw new ApiError(e.code ?? 'internal', e.message ?? String(err))
+    }
+  }
+
+  let res: Response
+  try {
+    res = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, idToken, payload }),
+    })
+  } catch {
+    throw new ApiError('network', '網路連線失敗，請稍後再試')
+  }
   if (!res.ok) throw new ApiError('http', `伺服器回應 ${res.status}`)
 
-  const body = (await res.json()) as { ok: true; data: T } | { ok: false; code: string; message: string }
+  const body = (await res.json()) as { ok: true; data: ReturnType<Api[K]> } | { ok: false; code: string; message: string }
   if (!body.ok) throw new ApiError(body.code, body.message)
   return body.data
 }

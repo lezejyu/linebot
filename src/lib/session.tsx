@@ -1,27 +1,73 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { initLiff, type LiffSession } from './liff'
+import { api } from './api'
+import type { Me } from './types'
 
 type SessionState =
   | { status: 'loading' }
-  | { status: 'ready'; session: LiffSession }
+  | { status: 'ready'; liff: LiffSession; me: Me; inviteToken: string | null }
   | { status: 'error'; message: string }
 
-const SessionContext = createContext<SessionState>({ status: 'loading' })
+type SessionValue = SessionState & {
+  /** 重新向後端取得身分（登記、加入、轉移戶長後呼叫） */
+  refresh: () => Promise<void>
+  setMe: (me: Me) => void
+  clearInvite: () => void
+}
+
+/** 讀取邀請連結的 ?invite=XXX，讀完就從網址移除，避免重新整理時重複處理 */
+function takeInviteToken() {
+  const params = new URLSearchParams(window.location.search)
+  const token = params.get('invite')
+  if (token) {
+    params.delete('invite')
+    const qs = params.toString()
+    window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`)
+  }
+  return token
+}
+
+const SessionContext = createContext<SessionValue | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SessionState>({ status: 'loading' })
 
-  useEffect(() => {
-    initLiff()
-      .then((session) => setState({ status: 'ready', session }))
-      .catch((err: unknown) =>
-        setState({ status: 'error', message: err instanceof Error ? err.message : String(err) }),
-      )
+  const load = useCallback(async () => {
+    try {
+      const liff = await initLiff()
+      // liff.init() 完成後，邀請連結的參數才會出現在網址上
+      const inviteToken = takeInviteToken()
+      const me = await api('me')
+      setState((prev) => ({ status: 'ready', liff, me, inviteToken: inviteToken ?? (prev.status === 'ready' ? prev.inviteToken : null) }))
+    } catch (err) {
+      setState({ status: 'error', message: err instanceof Error ? err.message : String(err) })
+    }
   }, [])
 
-  return <SessionContext.Provider value={state}>{children}</SessionContext.Provider>
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const setMe = useCallback((me: Me) => {
+    setState((s) => (s.status === 'ready' ? { ...s, me } : s))
+  }, [])
+
+  const clearInvite = useCallback(() => {
+    setState((s) => (s.status === 'ready' ? { ...s, inviteToken: null } : s))
+  }, [])
+
+  return <SessionContext.Provider value={{ ...state, refresh: load, setMe, clearInvite }}>{children}</SessionContext.Provider>
 }
 
 export function useSession() {
-  return useContext(SessionContext)
+  const v = useContext(SessionContext)
+  if (!v) throw new Error('useSession 必須在 SessionProvider 裡使用')
+  return v
+}
+
+/** 已登入且身分已載入時才使用（由 App 的 Gate 保證） */
+export function useMe() {
+  const s = useSession()
+  if (s.status !== 'ready') throw new Error('身分尚未載入')
+  return { me: s.me, liff: s.liff, setMe: s.setMe, refresh: s.refresh }
 }

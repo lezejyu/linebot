@@ -1,13 +1,15 @@
 /**
- * 樂澤居管委會系統 v2：GAS 後端（API）
+ * 樂澤居管委會系統 v2：GAS 後端（API 入口）
  *
  * 部署：Apps Script 編輯器 → 部署 → 新增部署作業 → 網頁應用程式
  *   執行身分：我（社區公用 Google 帳號）／存取權：所有人
  *
- * 密鑰一律放在「專案設定 → 指令碼屬性」，不要寫進程式碼：
- *   LINE_LOGIN_CHANNEL_ID      LIFF 所在的 LINE Login channel ID（驗證 ID token 用）
- *   CHANNEL_ACCESS_TOKEN       Messaging API 的 channel access token（推播用）
- *   DEVELOPER_LINE_USER_ID     開發者的 userId（錯誤通知）
+ * 「專案設定 → 指令碼屬性」（密鑰一律放這裡，不寫進程式碼）：
+ *   LINE_LOGIN_CHANNEL_ID   LIFF 所在 LINE Login channel 的 Channel ID（驗證 ID token）
+ *   CHANNEL_ACCESS_TOKEN    Messaging API 的 channel access token（推播）
+ *   ADMIN_USER_IDS          系統管理員的 LINE userId，多位用逗號分隔
+ *   DEVELOPER_LINE_USER_ID  開發者 userId（錯誤通知）
+ *   SHEET_ID、CODE_SALT     由 setup() 自動建立，不需手動填
  */
 
 const props = PropertiesService.getScriptProperties();
@@ -24,7 +26,7 @@ function doPost(e) {
   try {
     const user = verifyIdToken_(body.idToken);
     const handler = ACTIONS[body.action];
-    if (!handler) return json_({ ok: false, code: 'unknown_action', message: '未知的動作' });
+    if (!handler) throw new AppError('unknown_action', '未知的動作');
     return json_({ ok: true, data: handler(user, body.payload || {}) });
   } catch (err) {
     if (err instanceof AppError) return json_({ ok: false, code: err.code, message: err.message });
@@ -33,13 +35,31 @@ function doPost(e) {
   }
 }
 
-/** 各功能在這裡註冊；每個 handler 收到的 user 都已經驗證過身分 */
+/** 所有 API。每個 handler 收到的 user 都已通過 LINE 驗證：{ userId, lineName } */
 const ACTIONS = {
-  /** 測試用：回傳目前登入者的 LINE 身分 */
-  whoami: (user) => ({ userId: user.userId, name: user.name }),
+  // 身分
+  me: (user) => getMe_(user),
+
+  // 住戶登記與成員
+  register: (user, p) => register_(user, p),
+  inviteInfo: (user, p) => inviteInfo_(user, p),
+  createInvite: (user) => createInvite_(user),
+  acceptInvite: (user, p) => acceptInvite_(user, p),
+  members: (user) => listMembers_(user),
+  removeMember: (user, p) => removeMember_(user, p),
+  transferHead: (user, p) => transferHead_(user, p),
+  setContact: (user, p) => setContact_(user, p),
+  updateProfile: (user, p) => updateProfile_(user, p),
+  directory: (user) => directory_(user),
+
+  // 主委／系統管理員
+  adminHouseholds: (user) => adminHouseholds_(user),
+  adminIssueCodes: (user, p) => adminIssueCodes_(user, p),
+  adminResetHousehold: (user, p) => adminResetHousehold_(user, p),
+  adminSetPosition: (user, p) => adminSetPosition_(user, p),
 };
 
-/** 向 LINE 驗證 LIFF ID token，回傳登入者的 userId */
+/** 向 LINE 驗證 LIFF ID token */
 function verifyIdToken_(idToken) {
   if (!idToken) throw new AppError('unauthenticated', '請從 LINE 開啟此頁面');
   const res = UrlFetchApp.fetch('https://api.line.me/oauth2/v2.1/verify', {
@@ -47,24 +67,26 @@ function verifyIdToken_(idToken) {
     payload: { id_token: idToken, client_id: props.getProperty('LINE_LOGIN_CHANNEL_ID') },
     muteHttpExceptions: true,
   });
-  if (res.getResponseCode() !== 200) throw new AppError('unauthenticated', '登入已過期，請重新開啟');
+  if (res.getResponseCode() !== 200) throw new AppError('unauthenticated', '登入已過期，請關閉後重新開啟');
   const claims = JSON.parse(res.getContentText());
-  return { userId: claims.sub, name: claims.name };
+  return { userId: claims.sub, lineName: claims.name || '' };
 }
 
 function notifyError_(action, err) {
-  const to = props.getProperty('DEVELOPER_LINE_USER_ID');
-  const token = props.getProperty('CHANNEL_ACCESS_TOKEN');
   console.error(action, err);
-  if (!to || !token) return;
+  const text = '系統錯誤\n動作：' + action + '\n' + String((err && err.stack) || err).slice(0, 800);
+  const to = [props.getProperty('DEVELOPER_LINE_USER_ID')].concat(adminIds_());
+  [...new Set(to.filter(Boolean))].forEach((id) => pushText_(id, text));
+}
+
+function pushText_(to, text) {
+  const token = props.getProperty('CHANNEL_ACCESS_TOKEN');
+  if (!token || !to) return;
   UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {
     method: 'post',
     contentType: 'application/json',
     headers: { Authorization: 'Bearer ' + token },
-    payload: JSON.stringify({
-      to: to,
-      messages: [{ type: 'text', text: '系統錯誤\n動作：' + action + '\n' + String(err && err.stack || err).slice(0, 800) }],
-    }),
+    payload: JSON.stringify({ to: to, messages: [{ type: 'text', text: text }] }),
     muteHttpExceptions: true,
   });
 }

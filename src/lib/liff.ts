@@ -17,9 +17,10 @@ export type LiffSession = {
 
 const LIFF_ID = import.meta.env.VITE_LIFF_ID as string | undefined
 
-const MOCK_PROFILE: LineProfile = {
-  userId: 'U-dev-mock',
-  displayName: '開發測試帳號',
+/** 開發模式的假身分；網址加上 ?mockUser=小明 可以切換成另一個測試帳號 */
+function mockProfile(): LineProfile {
+  const alt = new URLSearchParams(window.location.search).get('mockUser')
+  return alt ? { userId: `U-dev-${alt}`, displayName: alt } : { userId: 'U-dev-mock', displayName: '開發測試帳號' }
 }
 
 let sessionPromise: Promise<LiffSession> | null = null
@@ -30,7 +31,7 @@ export function initLiff(): Promise<LiffSession> {
 
   sessionPromise = (async () => {
     if (!LIFF_ID) {
-      return { profile: MOCK_PROFILE, idToken: null, mock: true, inClient: false }
+      return { profile: mockProfile(), idToken: null, mock: true, inClient: false }
     }
 
     await liff.init({ liffId: LIFF_ID })
@@ -59,4 +60,13 @@ export function initLiff(): Promise<LiffSession> {
 
 export function closeLiffWindow() {
   if (LIFF_ID && liff.isInClient()) liff.closeWindow()
+}
+
+export const LIFF_URL = LIFF_ID ? `https://liff.line.me/${LIFF_ID}` : null
+
+/** 產生可分享的 LIFF 連結（在 LINE 裡打開會自動登入）；開發模式回傳目前網址 */
+export function liffLink(query: Record<string, string>) {
+  const qs = new URLSearchParams(query).toString()
+  if (LIFF_URL) return `${LIFF_URL}?${qs}`
+  return `${window.location.origin}${window.location.pathname}?${qs}`
 }

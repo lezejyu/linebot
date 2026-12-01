@@ -1,7 +1,9 @@
 import { motion, useReducedMotion } from 'motion/react'
 import { Link } from 'react-router-dom'
-import { Bike, Building2, ChevronRight, ReceiptText } from 'lucide-react'
-import { useSession } from '@/lib/session'
+import { Bike, Building2, ChevronRight, ContactRound, KeyRound, ReceiptText, Users } from 'lucide-react'
+import { useMe } from '@/lib/session'
+import { usingMockBackend } from '@/lib/api'
+import { RELATION_LABEL } from '@/lib/types'
 
 const MODULES = [
   {
@@ -19,10 +21,22 @@ const MODULES = [
   {
     to: '/info',
     title: '社區資訊',
-    desc: '車位表、廠商窗口、住戶聯絡',
+    desc: '車位表、廠商窗口、電子鎖說明',
     icon: Building2,
   },
-] as const
+  {
+    to: '/directory',
+    title: '住戶通訊錄',
+    desc: '每戶一位聯絡人',
+    icon: ContactRound,
+  },
+  {
+    to: '/household',
+    title: '我的住戶',
+    desc: '成員、邀請家人或租客',
+    icon: Users,
+  },
+]
 
 function greeting(hour: number) {
   if (hour < 5) return '夜深了'
@@ -33,9 +47,13 @@ function greeting(hour: number) {
 }
 
 export default function Home() {
-  const state = useSession()
+  const { me, liff } = useMe()
   const reduce = useReducedMotion()
-  const name = state.status === 'ready' ? state.session.profile.displayName : ''
+  const member = me.member!
+  const canAdmin = me.isAdmin || me.positions.includes('主任委員')
+  const modules = canAdmin
+    ? [...MODULES, { to: '/admin/households', title: '住戶登記管理', desc: '發放登記碼、房屋買賣重設', icon: KeyRound }]
+    : MODULES
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-14 pb-10">
@@ -47,18 +65,24 @@ export default function Home() {
         <p className="text-sm font-medium tracking-[0.2em] text-primary">樂澤居 · LEZEJYU</p>
         <h1 className="mt-3 text-3xl font-semibold leading-tight">
           {greeting(new Date().getHours())}
-          {name && (
-            <>
-              ，<br />
-              {name}
-            </>
-          )}
+          ，<br />
+          {member.name}
         </h1>
-        {state.status === 'ready' && state.session.mock && (
-          <p className="mt-3 inline-block rounded-full bg-accent px-3 py-1 text-xs text-accent-foreground">
-            開發模式：未設定 LIFF ID，使用測試帳號
-          </p>
-        )}
+        <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
+          <span className="rounded-full bg-secondary px-2.5 py-1 font-medium text-primary">
+            {member.unit}・{member.isHead ? '戶長' : RELATION_LABEL[member.relation]}
+          </span>
+          {me.positions.map((p) => (
+            <span key={p} className="rounded-full bg-accent px-2.5 py-1 font-medium text-accent-foreground">
+              {p}
+            </span>
+          ))}
+          {(liff.mock || usingMockBackend) && (
+            <span className="rounded-full bg-muted px-2.5 py-1 text-muted-foreground">
+              開發模式{liff.mock ? '・測試帳號' : ''}{usingMockBackend ? '・模擬資料' : ''}
+            </span>
+          )}
+        </div>
       </motion.header>
 
       <motion.ul
@@ -67,7 +91,7 @@ export default function Home() {
         animate="show"
         variants={{ show: { transition: { staggerChildren: 0.08, delayChildren: 0.15 } } }}
       >
-        {MODULES.map(({ to, title, desc, icon: Icon }) => (
+        {modules.map(({ to, title, desc, icon: Icon }) => (
           <motion.li
             key={to}
             variants={{

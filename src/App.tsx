@@ -1,11 +1,18 @@
-import { HashRouter, Route, Routes } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { PageTransition } from '@/components/animate-ui/page-transition'
 import { SessionProvider, useSession } from '@/lib/session'
 import Home from '@/pages/Home'
 import ComingSoon from '@/pages/ComingSoon'
+import Register from '@/pages/Register'
+import Join from '@/pages/Join'
+import Household from '@/pages/Household'
+import Directory from '@/pages/Directory'
+import AdminHouseholds from '@/pages/AdminHouseholds'
 
 function Gate() {
   const state = useSession()
+  const location = useLocation()
 
   if (state.status === 'loading') {
     return (
@@ -19,18 +26,37 @@ function Gate() {
     return (
       <div className="mx-auto grid min-h-dvh max-w-md place-items-center px-5 text-center">
         <div>
-          <p className="font-medium">無法連線到 LINE</p>
+          <p className="font-medium">無法連線</p>
           <p className="mt-2 text-sm text-muted-foreground">{state.message}</p>
+          <button onClick={() => void state.refresh()} className="mt-6 rounded-lg bg-secondary px-4 py-2 text-sm">
+            重試
+          </button>
         </div>
       </div>
     )
   }
 
-  // GitHub Pages 不支援 SPA 網址改寫，所以用 HashRouter（網址會是 /linebot/#/finance）
+  if (state.inviteToken) return <Join token={state.inviteToken} onDone={state.clearInvite} />
+
+  const { me } = state
+  const isRegistered = !!me.member
+  const canAdmin = me.isAdmin || me.positions.includes('主任委員')
+
+  // 還沒登記的人只能看到登記頁；系統管理員例外，可以先進管理頁替自己和各戶發登記碼
+  const openWhenUnregistered = ['/register', ...(canAdmin ? ['/admin/households'] : [])]
+  if (!isRegistered && !openWhenUnregistered.includes(location.pathname)) return <Navigate to="/register" replace />
+
+  const guard = (ok: boolean, el: ReactNode) => (ok ? el : <Navigate to="/" replace />)
+
+  // GitHub Pages 不支援 SPA 網址改寫，所以用 HashRouter（網址會是 /linebot/#/household）
   return (
     <PageTransition effect="push">
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/household" element={<Household />} />
+        <Route path="/directory" element={<Directory />} />
+        <Route path="/admin/households" element={guard(canAdmin, <AdminHouseholds />)} />
         <Route path="/finance" element={<ComingSoon title="財務報帳" />} />
         <Route path="/parking" element={<ComingSoon title="機車格抽籤" />} />
         <Route path="/info" element={<ComingSoon title="社區資訊" />} />

@@ -15,6 +15,24 @@ cp .env.example .env.local   # 不填 LIFF ID 也能開，會使用測試帳號
 npm run dev
 ```
 
+不填 `VITE_GAS_URL` 時會使用瀏覽器內的模擬後端（資料存在 localStorage），可以完整試用登記、邀請等流程。網址加上 `?mockUser=阿美` 可以切換成另一個測試帳號。
+
+## GAS 後端部署（用社區公用 Google 帳號操作）
+
+1. 到 [script.google.com](https://script.google.com) 建立新專案，把 `gas/` 裡的每個檔案各建一個同名的指令碼檔案貼上。
+2. 專案設定 → 指令碼屬性，新增：
+   - `LINE_LOGIN_CHANNEL_ID`：LINE Login channel 的 Channel ID
+   - `CHANNEL_ACCESS_TOKEN`：Messaging API channel 的 access token
+   - `ADMIN_USER_IDS`：系統管理員的 LINE userId（登記頁最下方會顯示自己的 LINE ID）
+   - `DEVELOPER_LINE_USER_ID`：開發者的 LINE userId
+3. 在編輯器選 `setup` 執行一次，授權後會建立「樂澤居系統資料」試算表。
+4. 部署 → 新增部署作業 → 網頁應用程式；執行身分選「我」，存取權選「所有人」。
+5. 把網頁應用程式網址（結尾 `/exec`）設成 GitHub 的 `VITE_GAS_URL` 變數，重新部署前端。
+
+修改 GAS 程式後，要到「管理部署作業」編輯既有部署並選新版本，網址才會維持不變。
+
+後端邏輯的測試：`npm run test:gas`（以模擬的 GAS 服務在 Node 執行）。
+
 ## 新增 Animate UI 元件
 
 ```bash
