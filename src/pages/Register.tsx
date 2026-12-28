@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
+import { canManageHouseholds } from '@/lib/roles'
 import { useMe } from '@/lib/session'
 import { Button, Field, Notice, Page } from '@/components/ui'
 
@@ -76,7 +77,7 @@ export default function Register() {
         <p className="mt-1">請戶長在系統裡按「邀請成員」，把連結傳給你，打開就能加入，不需要登記碼。</p>
       </div>
 
-      {(me.isAdmin || me.positions.includes('主任委員')) && (
+      {canManageHouseholds(me) && (
         <Link to="/admin/households" className="mt-4 block rounded-xl border p-4 text-sm">
           <span className="font-medium">系統管理員</span>
           <span className="mt-1 block text-muted-foreground">前往住戶登記管理，先替自己這一戶產生登記碼。</span>

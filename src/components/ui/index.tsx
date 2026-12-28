@@ -69,7 +69,7 @@ export function Page({ title, subtitle, back = true, children }: { title: string
   const reduce = useReducedMotion()
   return (
     <motion.div
-      className="mx-auto min-h-dvh max-w-md px-5 pt-10 pb-16"
+      className="mx-auto min-h-dvh max-w-md px-5 pt-10 pb-28"
       initial={reduce ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}

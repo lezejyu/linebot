@@ -2,12 +2,17 @@
  * 開發用的模擬後端：沒有設定 VITE_GAS_URL 時使用，資料存在瀏覽器的 localStorage。
  * 規則盡量與 gas/Households.gs 一致，但只供畫面開發，不代表正式行為。
  * 網址加上 ?mockUser=名字 可以切換成另一個測試帳號（例如測試邀請家人加入）。
+ * 名字用職位（例如 ?mockUser=財務委員）就會有該職位；?mockUser=系統管理員 則是沒有職位的管理員。
  */
-import type { MemberView, Relation } from './types'
+import type { MemberView, Position, Relation } from './types'
 
 const UNITS = ['2-1', '2-2', '2-3', '3-1', '3-2', '3-3', '4-1', '4-2', '4-3', '5-1', '5-2', '5-3']
 const KEY = 'lezejyu-mock-v1'
 const ADMIN = 'U-dev-mock'
+const POSITIONS: Position[] = ['主任委員', '財務委員', '監察委員']
+
+const positionsOf = (userId: string) => (userId === ADMIN ? POSITIONS.slice(0, 1) : POSITIONS.filter((p) => userId === `U-dev-${p}`))
+const isAdminUser = (userId: string) => userId === ADMIN || userId === 'U-dev-系統管理員'
 
 type Member = { userId: string; unit: string; name: string; phone: string; relation: Relation; joinedAt: string; leftAt?: string }
 type Household = { unit: string; head?: string; contact?: string; code?: string; codeIssuedAt?: string }
@@ -69,7 +74,7 @@ export async function mockCall(userId: string, lineName: string, action: string,
 
   const me = () => {
     const m = active(userId)
-    return { userId, lineName, member: m ? { unit: m.unit, ...view(m) } : null, positions: userId === ADMIN ? ['主任委員'] : [], isAdmin: userId === ADMIN }
+    return { userId, lineName, member: m ? { unit: m.unit, ...view(m) } : null, positions: positionsOf(userId), isAdmin: isAdminUser(userId) }
   }
   const requireMember = () => {
     const m = active(userId)
@@ -86,7 +91,7 @@ export async function mockCall(userId: string, lineName: string, action: string,
     return { unit: m.unit, members: store.members.filter((x) => x.unit === m.unit && !x.leftAt).map(view) }
   }
   const requireAdmin = () => {
-    if (userId !== ADMIN) throw new MockError('forbidden', '只有主任委員或系統管理員可以進行這個操作')
+    if (!isAdminUser(userId) && !positionsOf(userId).includes('主任委員')) throw new MockError('forbidden', '只有主任委員或系統管理員可以進行這個操作')
   }
 
   let result: unknown

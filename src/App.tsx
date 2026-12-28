@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { PageTransition } from '@/components/animate-ui/page-transition'
+import { BottomNav } from '@/components/BottomNav'
+import { canManageHouseholds } from '@/lib/roles'
 import { SessionProvider, useSession } from '@/lib/session'
 import Home from '@/pages/Home'
 import ComingSoon from '@/pages/ComingSoon'
@@ -8,6 +10,7 @@ import Register from '@/pages/Register'
 import Join from '@/pages/Join'
 import Household from '@/pages/Household'
 import Directory from '@/pages/Directory'
+import Info from '@/pages/Info'
 import AdminHouseholds from '@/pages/AdminHouseholds'
 
 function Gate() {
@@ -40,7 +43,7 @@ function Gate() {
 
   const { me } = state
   const isRegistered = !!me.member
-  const canAdmin = me.isAdmin || me.positions.includes('主任委員')
+  const canAdmin = canManageHouseholds(me)
 
   // 還沒登記的人只能看到登記頁；系統管理員例外，可以先進管理頁替自己和各戶發登記碼
   const openWhenUnregistered = ['/register', ...(canAdmin ? ['/admin/households'] : [])]
@@ -48,21 +51,28 @@ function Gate() {
 
   const guard = (ok: boolean, el: ReactNode) => (ok ? el : <Navigate to="/" replace />)
 
+  // 登記前沒有可以切換的功能；管理頁底部有自己的操作列
+  const showNav = isRegistered && !location.pathname.startsWith('/admin/')
+
   // GitHub Pages 不支援 SPA 網址改寫，所以用 HashRouter（網址會是 /linebot/#/household）
   return (
-    <PageTransition effect="push">
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/register" element={<Register />} />
-        <Route path="/household" element={<Household />} />
-        <Route path="/directory" element={<Directory />} />
-        <Route path="/admin/households" element={guard(canAdmin, <AdminHouseholds />)} />
-        <Route path="/finance" element={<ComingSoon title="財務報帳" />} />
-        <Route path="/parking" element={<ComingSoon title="機車格抽籤" />} />
-        <Route path="/info" element={<ComingSoon title="社區資訊" />} />
-        <Route path="*" element={<ComingSoon title="找不到這個頁面" />} />
-      </Routes>
-    </PageTransition>
+    <>
+      <PageTransition effect="fade">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/household" element={<Household />} />
+          <Route path="/directory" element={<Directory />} />
+          <Route path="/admin/households" element={guard(canAdmin, <AdminHouseholds />)} />
+          <Route path="/finance" element={<ComingSoon title="財務報帳" />} />
+          <Route path="/parking" element={<ComingSoon title="機車格抽籤" />} />
+          <Route path="/meetings" element={<ComingSoon title="會議" />} />
+          <Route path="/info" element={<Info />} />
+          <Route path="*" element={<ComingSoon title="找不到這個頁面" message="請從首頁重新選擇功能。" />} />
+        </Routes>
+      </PageTransition>
+      {showNav && <BottomNav />}
+    </>
   )
 }
 
