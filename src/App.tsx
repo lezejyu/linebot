@@ -19,6 +19,11 @@ import Fees from '@/pages/finance/Fees'
 import Finance from '@/pages/finance/Finance'
 import LedgerPage from '@/pages/finance/LedgerPage'
 import Pay from '@/pages/finance/Pay'
+import CheckIn from '@/pages/meetings/CheckIn'
+import { EditMeeting, NewMeeting } from '@/pages/meetings/MeetingForm'
+import MeetingPage from '@/pages/meetings/MeetingPage'
+import Meetings from '@/pages/meetings/Meetings'
+import QrPage from '@/pages/meetings/QrPage'
 
 function Gate() {
   const state = useSession()
@@ -58,8 +63,8 @@ function Gate() {
 
   const guard = (ok: boolean, el: ReactNode) => (ok ? el : <Navigate to="/" replace />)
 
-  // 登記前沒有可以切換的功能；管理頁底部有自己的操作列
-  const showNav = isRegistered && !location.pathname.startsWith('/admin/')
+  // 登記前沒有可以切換的功能；管理頁底部有自己的操作列；簽到 QR Code 要投影，畫面留給它
+  const showNav = isRegistered && !location.pathname.startsWith('/admin/') && !location.pathname.endsWith('/qr')
 
   // GitHub Pages 不支援 SPA 網址改寫，所以用 HashRouter（網址會是 /linebot/#/household）
   return (
@@ -80,7 +85,12 @@ function Gate() {
           <Route path="/finance/ledger" element={<LedgerPage />} />
           <Route path="/finance/fees" element={guard(isCommittee(me), <Fees />)} />
           <Route path="/parking" element={<ComingSoon title="機車格抽籤" />} />
-          <Route path="/meetings" element={<ComingSoon title="會議" />} />
+          <Route path="/meetings" element={<Meetings />} />
+          <Route path="/meetings/new" element={guard(me.positions.includes('主任委員'), <NewMeeting />)} />
+          <Route path="/meetings/:id" element={<MeetingPage />} />
+          <Route path="/meetings/:id/edit" element={guard(me.positions.includes('主任委員'), <EditMeeting />)} />
+          <Route path="/meetings/:id/qr" element={<QrPage />} />
+          <Route path="/meetings/:id/checkin/:token" element={<CheckIn />} />
           <Route path="/info" element={<Info />} />
           <Route path="*" element={<ComingSoon title="找不到這個頁面" message="請從首頁重新選擇功能。" />} />
         </Routes>

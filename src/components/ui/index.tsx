@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { ArrowLeft, Loader2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -58,6 +58,28 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field({ l
     </label>
   )
 })
+
+type TextAreaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: string; error?: string }
+
+export function TextArea({ label, hint, error, className, id, ...props }: TextAreaProps) {
+  const fieldId = id ?? props.name
+  return (
+    <label htmlFor={fieldId} className="block">
+      <span className="mb-1.5 block text-sm font-medium">{label}</span>
+      <textarea
+        id={fieldId}
+        rows={4}
+        className={cn(
+          'w-full rounded-lg border bg-card px-3 py-2.5 text-base outline-none placeholder:text-muted-foreground/60 focus:border-primary focus:ring-3 focus:ring-ring/25',
+          error && 'border-destructive',
+          className,
+        )}
+        {...props}
+      />
+      {(error || hint) && <span className={cn('mt-1.5 block text-sm', error ? 'text-destructive' : 'text-muted-foreground')}>{error || hint}</span>}
+    </label>
+  )
+}
 
 type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
   label: string

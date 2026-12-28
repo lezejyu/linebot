@@ -91,6 +91,46 @@ export type ExpenseInput = {
   receipts: ReceiptUpload[]
 }
 
+export type MeetingType = 'general' | 'committee'
+export type MeetingStatus = 'scheduled' | 'open' | 'review' | 'final' | 'cancelled'
+export type Person = { userId: string; unit: string; name: string }
+export type MeetingSummary = { id: string; type: MeetingType; title: string; date: string; time: string; place: string; status: MeetingStatus }
+export type Meetings = { canCreate: boolean; offices: { meetingId: string; position: Position }[]; rows: (MeetingSummary & { needsMe: boolean })[] }
+export type Attendance = { unit: string; userId: string; name: string; proxyBy: string; method: 'qr' | 'manual' }
+export type Minute = {
+  id: string
+  section: string
+  group: string
+  content: string
+  kind: '' | 'rotation'
+  yes: number | null
+  no: number | null
+  author: string
+  canEdit: boolean
+  rotation: (Person & { position: Position })[]
+}
+export type Meeting = MeetingSummary & {
+  agenda: string
+  nextMeeting: string
+  sections: string[]
+  recorders: Person[]
+  attendance: Attendance[]
+  minutes: Minute[]
+  attachments: { id: string; name: string; mime: string; canRemove: boolean }[]
+  approvals: { position: Position; decision: '' | 'approved' | 'returned'; name: string; reason: string }[]
+  returned: { position: Position; reason: string } | null
+  hasPdf: boolean
+  people: Person[]
+  me: { unit: string; checkedIn: boolean }
+  can: { manage: boolean; record: boolean; decide: boolean; rebuild: boolean }
+}
+export type MeetingInput = { date: string; time: string; place: string; agenda: string; recorders: string[] }
+export type MinuteInput = { id: string; minuteId?: string; section: string; group: string; content: string; yes: string; no: string; rotation?: Record<Position, string> }
+type MeetingId = { id: string }
+
+export const UNITS = ['2', '3', '4', '5'].flatMap((f) => ['1', '2', '3'].map((n) => `${f}-${n}`))
+export const POSITIONS: Position[] = ['主任委員', '財務委員', '監察委員']
+
 /** 與 gas/Finance.gs 的清單一致，後端會再檢查一次 */
 export const PAY_ITEMS = ['管理費', '其他']
 export const EXPENSE_ITEMS = ['清潔費', '維修費', '耗材費', '電梯保養費', '垃圾清運費', '其他']
@@ -129,6 +169,27 @@ export type Api = {
   feeStatus: (p: { period: string }) => FeeStatus
   setFee: (p: { unit: string; amount: string }) => { unit: string; amount: number }
   setOpening: (p: { amount: string; date: string }) => Opening
+  meetings: () => Meetings
+  meetingPeople: () => Person[]
+  meeting: (p: MeetingId) => Meeting
+  createMeeting: (p: MeetingInput & { type: MeetingType; requestId: string }) => MeetingId
+  updateMeeting: (p: MeetingId & Partial<MeetingInput>) => MeetingId
+  setNextMeeting: (p: MeetingId & { text: string }) => MeetingId
+  startMeeting: (p: MeetingId) => MeetingId & { status: MeetingStatus }
+  cancelMeeting: (p: MeetingId) => MeetingId & { status: MeetingStatus }
+  meetingQr: (p: MeetingId) => { url: string; refreshIn: number; present: number }
+  checkIn: (p: MeetingId & { token: string }) => MeetingId & { unit: string; already: boolean }
+  setProxies: (p: MeetingId & { units: string[] }) => { units: string[] }
+  setAttendance: (p: MeetingId & { unit?: string; userId?: string; present: boolean; proxyBy?: string }) => MeetingId
+  saveMinute: (p: MinuteInput) => MeetingId
+  deleteMinute: (p: MeetingId & { minuteId: string }) => MeetingId
+  addAttachment: (p: MeetingId & { name: string; file: ReceiptUpload }) => MeetingId
+  removeAttachment: (p: MeetingId & { attachmentId: string }) => MeetingId
+  meetingFile: (p: MeetingId & { attachmentId: string }) => { name: string; mime: string; data: string }
+  submitMeeting: (p: MeetingId) => MeetingId & { status: MeetingStatus }
+  decideMeeting: (p: MeetingId & { approve: boolean; reason: string }) => MeetingId & { status: MeetingStatus }
+  rebuildMeetingDoc: (p: MeetingId) => MeetingId
+  acceptPosition: (p: MeetingId & { position: Position }) => Me
 }
 
 export const RELATION_LABEL: Record<Relation, string> = { owner: '屋主', family: '家人', tenant: '租客' }

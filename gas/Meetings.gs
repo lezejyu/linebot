@@ -21,12 +21,15 @@ function chineseNumber_(n) {
   return (n < 20 ? '' : d[Math.floor(n / 10)]) + '十' + d[n % 10];
 }
 
-/** 社區大會每年自動編次數，已取消的不算 */
+/** 社區大會每年自動編次數，已取消的次數可以再用 */
 function meetingTitle_(type, date, meetings) {
   const roc = Number(date.slice(0, 4)) - 1911 + ' 年';
   if (type === 'committee') return roc + '管委會會議';
-  const n = meetings.filter((m) => m.type === 'general' && m.status !== 'cancelled' && m.date.slice(0, 4) === date.slice(0, 4)).length + 1;
-  return roc + '第' + chineseNumber_(n) + '次社區會議';
+  const used = meetings.filter((m) => m.status !== 'cancelled').map((m) => m.title);
+  const title = (n) => roc + '第' + chineseNumber_(n) + '次社區會議';
+  let n = 1;
+  while (used.indexOf(title(n)) >= 0) n++;
+  return title(n);
 }
 
 function getMeeting_(id, table) {
@@ -89,6 +92,10 @@ function pushAll_(userIds, text) {
 const everyone_ = () => table_('members').rows.filter((m) => !m.left_at).map((m) => m.user_id);
 const committee_ = () => POSITIONS.map(holder_);
 const meetingLink_ = (id) => '\n' + LIFF_URL + '?go=meetings/' + id;
+
+/** 社區大會通知所有住戶，內部會議只通知委員與紀錄人 */
+const meetingAudience_ = (row) => (row.type === 'general' ? everyone_() : committee_().concat(recordersOf_(row)));
+const meetingWhen_ = (row) => row.title + '\n' + row.date.replace(/-/g, '/') + ' ' + row.time + '\n' + row.place;
 
 /* ---------- 讀取 ---------- */
 
@@ -226,25 +233,33 @@ function createMeeting_(user, p) {
     return { id: id, title: title };
   });
   if (!out.repeated) {
-    const text = '開會通知\n' + out.title + '\n' + input.date.replace(/-/g, '/') + ' ' + input.time + '\n' + input.place + meetingLink_(out.id);
-    pushAll_(p.type === 'general' ? everyone_() : committee_().concat(input.recorders.split(',')), text);
+    const row = getMeeting_(out.id);
+    pushAll_(meetingAudience_(row), '開會通知\n' + meetingWhen_(row) + meetingLink_(out.id));
   }
   return { id: out.id };
 }
 
-/** 開始前可改全部；進行中只能改紀錄人與下次會議時間 */
+/** 開始前可改全部，改時間或地點會再通知一次；進行中只能改紀錄人 */
 function updateMeeting_(user, p) {
-  return withLock_(() => {
+  let notice = null;
+  const out = withLock_(() => {
     const meetings = table_('meetings');
     const row = getMeeting_(p.id, meetings);
     requireChair_(user);
     requireMeetingStatus_(row, ['scheduled', 'open']);
     const changes = row.status === 'scheduled' ? meetingInput_(p) : { recorders: cleanRecorders_(p.recorders) };
     const before = { date: row.date, time: row.time, place: row.place, recorders: row.recorders };
+    if (changes.date) {
+      if (changes.date !== row.date && changes.date < today_()) throw new AppError('bad_request', '會議日期不能是過去');
+      if (changes.date.slice(0, 4) !== row.date.slice(0, 4)) changes.title = meetingTitle_(row.type, changes.date, meetings.rows);
+      if (['date', 'time', 'place'].some((k) => changes[k] !== row[k])) notice = row;
+    }
     meetings.update(row, changes);
     audit_(user.userId, 'update_meeting', row.id, { before: before, after: changes });
     return { id: row.id };
   });
+  if (notice) pushAll_(meetingAudience_(notice), '開會時間或地點變更\n' + meetingWhen_(notice) + meetingLink_(notice.id));
+  return out;
 }
 
 function setNextMeeting_(user, p) {
@@ -269,7 +284,7 @@ function cancelMeeting_(user, p) {
   const out = moveMeeting_(user, p.id, ['scheduled'], 'cancelled', {});
   const row = getMeeting_(p.id);
   const text = '會議取消\n' + row.title + '\n原訂 ' + row.date.replace(/-/g, '/') + ' ' + row.time;
-  pushAll_(row.type === 'general' ? everyone_() : committee_().concat(recordersOf_(row)), text);
+  pushAll_(meetingAudience_(row), text);
   return out;
 }
 

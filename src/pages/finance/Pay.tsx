@@ -59,7 +59,7 @@ function PayForm({ home }: { home: FinanceHome }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+    <form onSubmit={submit} onChange={(e) => setErrors((x) => ({ ...x, [(e.target as unknown as HTMLInputElement).name]: '' }))} className="flex flex-col gap-5" noValidate>
       <Select label="項目" name="item" value={item} onChange={(e) => setItem(e.target.value)} options={PAY_ITEMS} />
       {isFee && (
         <fieldset>
@@ -69,6 +69,7 @@ function PayForm({ home }: { home: FinanceHome }) {
               <label key={p.key} className="flex min-h-12 items-center gap-3 px-3">
                 <input
                   type="checkbox"
+                  name="periods"
                   disabled={p.state !== 'none'}
                   checked={periods.includes(p.key)}
                   onChange={() => toggle(p.key)}

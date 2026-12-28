@@ -11,8 +11,9 @@ import codeGs from '../../gas/Code.gs?raw'
 import dbGs from '../../gas/Db.gs?raw'
 import financeGs from '../../gas/Finance.gs?raw'
 import householdsGs from '../../gas/Households.gs?raw'
+import meetingsGs from '../../gas/Meetings.gs?raw'
 
-const KEY = 'lezejyu-mock-v2'
+const KEY = 'lezejyu-mock-v3'
 
 type Store = { props: Record<string, string>; sheets: Record<string, string[][]>; files: Record<string, { name: string; mime: string; data: string }> }
 type User = { userId: string; lineName: string }
@@ -98,12 +99,17 @@ const fakeFolder = () => ({
 })
 
 const trigger = { timeBased: () => trigger, everyDays: () => trigger, atHour: () => trigger, inTimezone: () => trigger, create() {} }
+const fakeImage = { getWidth: () => 900, getHeight: () => 600, setWidth: () => fakeImage, setHeight: () => fakeImage }
 const cache = new Map<string, string>()
 
 const services = {
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => store.props[k] ?? null, setProperty: (k: string, v: string) => (store.props[k] = v) }) },
   SpreadsheetApp: { create: () => spreadsheet, openById: () => spreadsheet },
-  DriveApp: { createFolder: fakeFolder, getFolderById: fakeFolder, getFileById: (id: string) => ({ getBlob: () => ({ getBytes: () => store.files[id].data }) }) },
+  DriveApp: { createFolder: fakeFolder, getFolderById: fakeFolder, getFileById: (id: string) => ({ getBlob: () => ({ getBytes: () => store.files[id].data }), moveTo() {}, getAs: () => ({ setName: (name: string) => ({ name, mime: 'application/pdf', data: btoa('%PDF-1.4') }) }) }) },
+  DocumentApp: {
+    ParagraphHeading: {},
+    create: () => ({ getId: () => 'mock-doc', saveAndClose() {}, getBody: () => ({ appendParagraph: () => ({ setHeading() {} }), appendImage: () => fakeImage }) }),
+  },
   ScriptApp: { getProjectTriggers: () => [], newTrigger: () => trigger },
   CacheService: { getScriptCache: () => ({ get: (k: string) => cache.get(k) ?? null, put: (k: string, v: string) => cache.set(k, v), remove: (k: string) => cache.delete(k) }) },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
@@ -124,7 +130,7 @@ const services = {
   ContentService: {},
 }
 
-const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs].join('\n')}\nreturn { ACTIONS, setup }`)(...Object.values(services)) as Gas
+const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs, meetingsGs].join('\n')}\nreturn { ACTIONS, setup }`)(...Object.values(services)) as Gas
 
 function seed() {
   Object.assign(store.props, { ADMIN_USER_IDS: 'U-dev-mock,U-dev-系統管理員', CHANNEL_ACCESS_TOKEN: 'mock' })

@@ -14,7 +14,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            className="relative w-full max-w-md rounded-t-2xl bg-background px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+            className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-background px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}

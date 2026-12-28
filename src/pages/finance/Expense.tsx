@@ -83,7 +83,7 @@ function ExpenseForm({ kind }: { kind: 'CR' | 'RE' }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+    <form onSubmit={submit} onChange={(e) => setErrors((x) => ({ ...x, [(e.target as unknown as HTMLInputElement).name]: '' }))} className="flex flex-col gap-5" noValidate>
       <Select label="項目" name="item" placeholder="請選擇" value={form.item} onChange={(e) => set('item', e.target.value)} options={EXPENSE_ITEMS} error={errors.item} />
       <Field label="內容" name="detail" maxLength={200} placeholder={isClaim ? '例如：購買社區垃圾袋' : '例如：1 月份清潔費'} value={form.detail} onChange={(e) => set('detail', e.target.value)} error={errors.detail} />
       <Field label="金額" name="amount" inputMode="numeric" value={form.amount} onChange={(e) => set('amount', digits(e.target.value))} error={errors.amount} />
