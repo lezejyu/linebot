@@ -29,7 +29,14 @@ npm run dev
 4. 部署 → 新增部署作業 → 網頁應用程式；執行身分選「我」，存取權選「所有人」。
 5. 把網頁應用程式網址（結尾 `/exec`）設成 GitHub 的 `VITE_GAS_URL` 變數，重新部署前端。
 
-修改 GAS 程式後，要到「管理部署作業」編輯既有部署並選新版本，網址才會維持不變。
+目前的部署（deploymentId 不是秘密）：`AKfycbxSjXGeg_IULzD6K4k-9RXFx8ByttAbeT9exmaNLSj--aXWaW7tQ7L6XT7fnE61cluA`
+
+修改 GAS 程式後，用 clasp 更新同一個部署，網址才會維持不變。不要另外建立新部署：
+
+```bash
+npx clasp push
+npx clasp update-deployment AKfycbxSjXGeg_IULzD6K4k-9RXFx8ByttAbeT9exmaNLSj--aXWaW7tQ7L6XT7fnE61cluA --description "說明"
+```
 
 後端邏輯的測試：`npm run test:gas`（以模擬的 GAS 服務在 Node 執行）。
 
