@@ -11,12 +11,19 @@ const SCHEMA = {
   members: ['user_id', 'unit', 'name', 'phone', 'relation', 'joined_at', 'left_at'],
   invites: ['token_hash', 'unit', 'created_by', 'created_at', 'expires_at', 'used_by', 'used_at'],
   positions: ['position', 'user_id', 'since', 'until'],
+  payments: ['id', 'unit', 'user_id', 'name', 'item', 'periods', 'detail', 'amount', 'paid_on', 'last5', 'status', 'reason', 'created_at', 'decided_by', 'decided_at'],
+  expenses: [
+    'id', 'unit', 'user_id', 'name', 'item', 'detail', 'amount', 'spent_on', 'bank_name', 'bank_code', 'account', 'account_name', 'receipts',
+    'status', 'reason', 'created_at', 'reviewed_by', 'reviewed_at', 'paid_by', 'paid_at',
+  ],
+  fees: ['unit', 'amount', 'updated_at'],
+  settings: ['key', 'value'],
   audit: ['ts', 'actor', 'action', 'target', 'detail'],
 };
 
 /**
- * 第一次部署時，在 Apps Script 編輯器手動執行一次。
- * 會建立資料試算表、產生登記碼雜湊用的 salt，並寫入 12 戶。
+ * 第一次部署、或新增工作表與權限後，在 Apps Script 編輯器手動執行一次。重複執行不會動到既有資料。
+ * 會建立資料試算表、收據資料夾、登記碼雜湊用的 salt、每日提醒的觸發器，並寫入 12 戶。
  */
 function setup() {
   let ss;
@@ -28,6 +35,11 @@ function setup() {
     props.setProperty('SHEET_ID', ss.getId());
   }
   if (!props.getProperty('CODE_SALT')) props.setProperty('CODE_SALT', Utilities.getUuid() + Utilities.getUuid());
+
+  if (!props.getProperty('RECEIPT_FOLDER_ID')) props.setProperty('RECEIPT_FOLDER_ID', DriveApp.createFolder('樂澤居收據').getId());
+  if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'dailyJob')) {
+    ScriptApp.newTrigger('dailyJob').timeBased().everyDays(1).atHour(9).inTimezone('Asia/Taipei').create();
+  }
 
   Object.keys(SCHEMA).forEach((name) => {
     let sh = ss.getSheetByName(name);

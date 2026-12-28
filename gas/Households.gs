@@ -269,6 +269,20 @@ function adminResetHousehold_(user, p) {
   });
 }
 
+/** 職位設定頁：目前的委員與可以選的住戶 */
+function adminPositions_(user) {
+  if (!isAdmin_(user.userId)) throw new AppError('forbidden', '只有系統管理員可以設定職位');
+  const members = table_('members').rows.filter((m) => !m.left_at);
+  const active = table_('positions').rows.filter((r) => !r.until);
+  return {
+    positions: POSITIONS.map((position) => {
+      const row = active.find((r) => r.position === position);
+      return { position: position, userId: row ? row.user_id : '', since: row ? row.since : '' };
+    }),
+    members: members.map((m) => ({ userId: m.user_id, unit: m.unit, name: m.name })).sort((a, b) => (a.unit < b.unit ? -1 : 1)),
+  };
+}
+
 /** 指定委員職位。正式流程會由會議紀錄的「管委會輪替」觸發；在那之前由系統管理員手動設定。 */
 function adminSetPosition_(user, p) {
   if (!isAdmin_(user.userId)) throw new AppError('forbidden', '只有系統管理員可以設定職位');
@@ -287,7 +301,7 @@ function adminSetPosition_(user, p) {
 /* ---------- 輸入檢查 ---------- */
 
 function cleanName_(v) {
-  const s = String(v || '').trim();
+  const s = String(v || '').trim().replace(/^[=+\s]+/, '');
   if (!s || s.length > 30) throw new AppError('bad_request', '請輸入姓名（30 字以內）');
   return s;
 }

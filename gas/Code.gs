@@ -10,9 +10,13 @@
  *   ADMIN_USER_IDS          系統管理員的 LINE userId，多位用逗號分隔
  *   DEVELOPER_LINE_USER_ID  開發者 userId（錯誤通知）
  *   SHEET_ID、CODE_SALT     由 setup() 自動建立，不需手動填
+ *   RECEIPT_FOLDER_ID       收據資料夾，同樣由 setup() 建立
  */
 
 const props = PropertiesService.getScriptProperties();
+
+/** 推播訊息裡的連結；後面加 ?go=頁面 可直接開到指定頁 */
+const LIFF_URL = 'https://liff.line.me/2012895244-nfvw3XMn';
 
 /** 前端用 text/plain 送 JSON：{ action, idToken, payload } */
 function doPost(e) {
@@ -56,7 +60,24 @@ const ACTIONS = {
   adminHouseholds: (user) => adminHouseholds_(user),
   adminIssueCodes: (user, p) => adminIssueCodes_(user, p),
   adminResetHousehold: (user, p) => adminResetHousehold_(user, p),
+  adminPositions: (user) => adminPositions_(user),
   adminSetPosition: (user, p) => adminSetPosition_(user, p),
+
+  // 財務
+  financeHome: (user) => financeHome_(user),
+  ledger: (user, p) => ledger_(user, p),
+  entryDetail: (user, p) => entryDetail_(user, p),
+  submitPayment: (user, p) => submitPayment_(user, p),
+  submitExpense: (user, p) => submitExpense_(user, p),
+  cancelEntry: (user, p) => cancelEntry_(user, p),
+  decidePayment: (user, p) => decidePayment_(user, p),
+  reviewExpense: (user, p) => reviewExpense_(user, p),
+  payoutInfo: (user, p) => payoutInfo_(user, p),
+  completePayout: (user, p) => completePayout_(user, p),
+  receipt: (user, p) => receipt_(user, p),
+  feeStatus: (user, p) => feeStatus_(user, p),
+  setFee: (user, p) => setFee_(user, p),
+  setOpening: (user, p) => setOpening_(user, p),
 };
 
 /** 向 LINE 驗證 LIFF ID token */
