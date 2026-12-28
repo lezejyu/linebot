@@ -25,9 +25,9 @@ import MeetingPage from '@/pages/meetings/MeetingPage'
 import Meetings from '@/pages/meetings/Meetings'
 import QrPage from '@/pages/meetings/QrPage'
 
-function Gate() {
+/** 登入完成、網址整理好之後才啟動路由 */
+function Boot() {
   const state = useSession()
-  const location = useLocation()
 
   if (state.status === 'loading') {
     return (
@@ -50,6 +50,18 @@ function Gate() {
       </div>
     )
   }
+
+  return (
+    <HashRouter>
+      <Gate />
+    </HashRouter>
+  )
+}
+
+function Gate() {
+  const state = useSession()
+  const location = useLocation()
+  if (state.status !== 'ready') return null
 
   if (state.inviteToken) return <Join token={state.inviteToken} onDone={state.clearInvite} />
 
@@ -103,9 +115,7 @@ function Gate() {
 export default function App() {
   return (
     <SessionProvider>
-      <HashRouter>
-        <Gate />
-      </HashRouter>
+      <Boot />
     </SessionProvider>
   )
 }

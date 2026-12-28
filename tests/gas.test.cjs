@@ -262,3 +262,12 @@ const ct = call('Ures','meetingQr',{id:c2}).url.split('/').pop();
 assert(call('Uchair','checkIn',{id:c2,token:ct}).ERR==='forbidden', '非委員不能簽到內部會議');
 call('Usup','checkIn',{id:c2,token:ct});
 assert(call('Usup','setProxies',{id:c2,units:['2-1']}).ERR==='bad_request', '內部會議不能代理');
+
+/* 開發期間由兩個人測完整流程：管理員把三個職位指定給兩人 */
+clock += 1000;
+const [t1p, t2p] = ['Ures','Uother2'];
+[['主任委員',t1p],['財務委員',t1p],['監察委員',t2p]].forEach(([position,userId])=>call('Uadmin','adminSetPosition',{position,userId}));
+const c3 = call(t1p,'createMeeting',mt({type:'committee',date:'2028-01-05',recorders:[]})).id;
+call(t1p,'startMeeting',{id:c3}); call(t2p,'checkIn',{id:c3,token:call(t1p,'meetingQr',{id:c3}).url.split('/').pop()});
+call(t1p,'saveMinute',{id:c3,section:'討論',content:'測試'}); call(t1p,'submitMeeting',{id:c3});
+assert(call(t1p,'decideMeeting',{id:c3,approve:true}).status==='review' && call(t2p,'decideMeeting',{id:c3,approve:true}).status==='final', '兩個人兼任三個職位可以走完定稿');

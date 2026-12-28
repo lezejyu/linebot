@@ -39,6 +39,12 @@ function openLinkedPage() {
   window.location.hash = hash
 }
 
+/** LINE 登入後會在網址加上 #access_token=…，要在路由啟動前清掉，否則會被當成頁面路徑 */
+function dropLoginHash() {
+  if (window.location.hash.startsWith('#/')) return
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/`)
+}
+
 const SessionContext = createContext<SessionValue | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -50,6 +56,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // liff.init() 完成後，邀請連結的參數才會出現在網址上
       const inviteToken = takeInviteToken()
       openLinkedPage()
+      dropLoginHash()
       const me = await api('me')
       setState((prev) => ({ status: 'ready', liff, me, inviteToken: inviteToken ?? (prev.status === 'ready' ? prev.inviteToken : null) }))
     } catch (err) {
