@@ -1,14 +1,17 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Link } from 'react-router-dom'
-import { Bike, Building2, CircleCheck, ContactRound, DoorOpen, HandCoins, KeyRound, ReceiptText, Users, UsersRound, WalletCards, type LucideIcon } from 'lucide-react'
+import { Bike, Building2, ChevronRight, CircleCheck, ClipboardList, ContactRound, DoorOpen, HandCoins, KeyRound, ReceiptText, Users, UserCog, UsersRound, type LucideIcon } from 'lucide-react'
+import { EntryList } from '@/components/EntryList'
 import { LinkRow } from '@/components/LinkRow'
 import { ViewSwitch } from '@/components/ViewSwitch'
-import { Badge, Card } from '@/components/ui'
+import { Badge, Card, Loading, Notice, Section } from '@/components/ui'
 import { api, usingMockBackend } from '@/lib/api'
+import { money } from '@/lib/finance'
 import { canManageHouseholds, isCommittee, loadView, saveView, type View } from '@/lib/roles'
 import { useMe } from '@/lib/session'
-import { RELATION_LABEL, type Me } from '@/lib/types'
+import { RELATION_LABEL, type FinanceHome, type Me } from '@/lib/types'
+import { useApi } from '@/lib/useApi'
 
 const EASE = [0.22, 1, 0.36, 1] as const
 
@@ -25,6 +28,7 @@ export default function Home() {
   const reduce = useReducedMotion()
   const [view, setView] = useState<View>(() => loadView(me))
   const [hello] = useState(() => greeting(new Date().getHours()))
+  const finance = useApi('financeHome')
   const member = me.member!
 
   function changeView(next: View) {
@@ -67,18 +71,10 @@ export default function Home() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: EASE }}
       >
-        {view === 'committee' ? <CommitteeHome me={me} /> : <ResidentHome me={me} />}
+        {finance.error && <Notice tone="error">{finance.error}</Notice>}
+        {view === 'committee' ? <CommitteeHome me={me} home={finance.data} /> : <ResidentHome me={me} home={finance.data} />}
       </motion.div>
     </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-3 font-semibold">{title}</h2>
-      {children}
-    </section>
   )
 }
 
@@ -103,44 +99,70 @@ function QuickAction({ to, label, icon: Icon, soon }: { to: string; label: strin
   )
 }
 
-/** 財務功能上線前的說明；上線後換成公基金餘額 */
-function BalancePlaceholder({ children }: { children: ReactNode }) {
+function Balance({ home }: { home: FinanceHome | null }) {
   return (
     <Section title="公基金餘額">
-      <Card className="flex items-center gap-3 border-dashed bg-transparent">
-        <WalletCards className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-        <p className="text-sm text-muted-foreground">{children}</p>
-      </Card>
+      {!home ? (
+        <Loading className="h-19" />
+      ) : (
+        <Link to="/finance" className="flex items-center justify-between gap-3 rounded-xl border bg-card p-4 active:scale-[0.98]">
+          {home.balance === null ? (
+            <span className="text-sm text-muted-foreground">管委會尚未設定起始餘額</span>
+          ) : (
+            <span className="text-2xl font-semibold tabular-nums">{money(home.balance)}</span>
+          )}
+          <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+        </Link>
+      )}
     </Section>
   )
 }
 
-function ResidentHome({ me }: { me: Me }) {
+type HomeProps = { me: Me; home: FinanceHome | null }
+
+function ResidentHome({ me, home }: HomeProps) {
+  const unpaid = home?.periods.filter((p) => p.key <= home.currentPeriod && p.state === 'none') ?? []
+  const inProgress = home?.mine.filter((e) => e.status === 'pending' || e.status === 'review' || e.status === 'paying') ?? []
   return (
     <>
       <Section title="待辦提醒">
-        <NothingToDo />
+        {!home ? (
+          <Loading className="h-19" />
+        ) : unpaid.length ? (
+          <LinkRow to="/finance/pay" title={unpaid.length > 1 ? `${unpaid.length} 期管理費尚未繳` : `${unpaid[0].label}管理費`} desc={`${money(home.fee * unpaid.length)}，匯款後請回報`} icon={ReceiptText} />
+        ) : (
+          <NothingToDo />
+        )}
       </Section>
 
       <Section title="快捷功能">
         <div className="grid grid-cols-2 gap-3">
           <QuickAction to="/household" label="我的住戶" icon={Users} />
           <QuickAction to="/directory" label="住戶通訊錄" icon={ContactRound} />
-          <QuickAction to="/finance" label="繳款回報" icon={ReceiptText} soon />
-          <QuickAction to="/finance" label="請款申請" icon={HandCoins} soon />
+          <QuickAction to="/finance/pay" label="繳款回報" icon={ReceiptText} soon={home?.open === false} />
+          <QuickAction to="/finance/claim" label="請款申請" icon={HandCoins} soon={home?.open === false} />
           <QuickAction to="/info" label="柵門密碼" icon={DoorOpen} soon />
           <QuickAction to="/parking" label="我的車位" icon={Bike} soon />
         </div>
       </Section>
 
-      <BalancePlaceholder>財務功能開發中，完成後這裡會顯示餘額和你的申請進度。</BalancePlaceholder>
+      <Balance home={home} />
+
+      {inProgress.length > 0 && (
+        <Section title="我的申請進度">
+          <EntryList entries={inProgress.slice(0, 3)} />
+        </Section>
+      )}
 
       <Section title="更多">
         <div className="flex flex-col gap-3">
           <LinkRow to="/info" title="社區資訊" desc="通訊錄、車位表、廠商窗口" icon={Building2} />
-          {/* 有職位的人從委員視角進入；沒有職位的系統管理員從這裡進入 */}
           {me.isAdmin && !isCommittee(me) && (
-            <LinkRow to="/admin/households" title="住戶登記管理" desc="發放登記碼、房屋買賣重設" icon={KeyRound} />
+            // 有職位的人從委員視角進入；沒有職位的系統管理員從這裡進入
+            <>
+              <LinkRow to="/admin/households" title="住戶登記管理" desc="發放登記碼、房屋買賣重設" icon={KeyRound} />
+              <LinkRow to="/admin/positions" title="委員職位設定" desc="指定主委、財委、監委" icon={UserCog} />
+            </>
           )}
         </div>
       </Section>
@@ -148,18 +170,36 @@ function ResidentHome({ me }: { me: Me }) {
   )
 }
 
-function CommitteeHome({ me }: { me: Me }) {
+function CommitteeHome({ me, home }: HomeProps) {
   const canManage = canManageHouseholds(me)
+  const todos = home
+    ? [
+        { label: '繳款待確認', count: home.todo.confirm.length },
+        { label: '申請待審核', count: home.todo.review.length },
+        { label: '款項待撥款', count: home.todo.pay.length },
+      ].filter((t) => t.count)
+    : []
   return (
     <>
-      <Section title="待處理">{canManage ? <RegistrationTodo /> : <NothingToDo />}</Section>
+      <Section title="待處理">
+        <div className="flex flex-col gap-3">
+          {!home && <Loading className="h-19" />}
+          {todos.map((t) => (
+            <LinkRow key={t.label} to="/finance" title={`${t.count} 筆${t.label}`} desc="到財務頁處理" icon={ReceiptText} />
+          ))}
+          {canManage && <RegistrationTodo />}
+          {home && !todos.length && !canManage && <NothingToDo />}
+        </div>
+      </Section>
 
-      <BalancePlaceholder>財務功能開發中，完成後這裡會顯示餘額和待審核、待撥款的數量。</BalancePlaceholder>
+      <Balance home={home} />
 
       <Section title="委員功能">
         <div className="flex flex-col gap-3">
           {canManage && <LinkRow to="/admin/households" title="住戶登記管理" desc="發放登記碼、房屋買賣重設" icon={KeyRound} />}
-          <LinkRow title="財務審核與撥款" desc="確認入帳、審核請款、撥款" icon={ReceiptText} />
+          {me.isAdmin && <LinkRow to="/admin/positions" title="委員職位設定" desc="指定主委、財委、監委" icon={UserCog} />}
+          <LinkRow to="/finance" title="財務審核與撥款" desc="確認入帳、審核請款、撥款" icon={ReceiptText} />
+          <LinkRow to="/finance/fees" title="各戶繳費狀況" desc="每期入帳情形、管理費金額" icon={ClipboardList} />
           <LinkRow title="會議管理" desc="建立會議、紀錄定稿" icon={UsersRound} />
           <LinkRow title="抽籤管理" desc="開始與結束抽籤、核准交換" icon={Bike} />
         </div>
@@ -184,7 +224,7 @@ function RegistrationTodo() {
 
   if (state === 'loading') return <div className="h-19 rounded-xl bg-muted motion-safe:animate-pulse" role="status" aria-label="載入中" />
   if (state === 'error') return <LinkRow to="/admin/households" title="無法讀取登記進度" desc="點這裡到住戶登記管理查看" icon={KeyRound} />
-  if (state.pending === 0) return <NothingToDo />
+  if (state.pending === 0) return null
   return (
     <LinkRow
       to="/admin/households"

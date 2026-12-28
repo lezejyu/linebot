@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { ArrowLeft, Loader2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -59,6 +59,60 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field({ l
   )
 })
 
+type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
+  label: string
+  options: (string | { value: string; label: string })[]
+  placeholder?: string
+  error?: string
+}
+
+/** 用手機原生的選單，在 LINE 裡最好操作 */
+export function Select({ label, options, placeholder, error, className, id, ...props }: SelectProps) {
+  const fieldId = id ?? props.name
+  return (
+    <label htmlFor={fieldId} className="block">
+      <span className="mb-1.5 block text-sm font-medium">{label}</span>
+      <select
+        id={fieldId}
+        className={cn(
+          'h-11 w-full rounded-lg border bg-card px-3 text-base outline-none focus:border-primary focus:ring-3 focus:ring-ring/25',
+          error && 'border-destructive',
+          className,
+        )}
+        {...props}
+      >
+        {placeholder && (
+          <option value="" disabled>
+            {placeholder}
+          </option>
+        )}
+        {options.map((o) => {
+          const { value, label: text } = typeof o === 'string' ? { value: o, label: o } : o
+          return (
+            <option key={value} value={value}>
+              {text}
+            </option>
+          )
+        })}
+      </select>
+      {error && <span className="mt-1.5 block text-sm text-destructive">{error}</span>}
+    </label>
+  )
+}
+
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-3 font-semibold">{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+export function Loading({ className = 'h-64' }: { className?: string }) {
+  return <div role="status" aria-label="載入中" className={cn('rounded-xl bg-muted motion-safe:animate-pulse', className)} />
+}
+
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn('rounded-xl border bg-card p-4', className)}>{children}</div>
 }
@@ -76,7 +130,7 @@ export function Page({ title, subtitle, back = true, children }: { title: string
     >
       {back && (
         <button
-          onClick={() => navigate(-1)}
+          onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/'))}
           className="-ml-2 mb-4 flex w-fit items-center gap-1 rounded-md px-2 py-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" /> 返回
@@ -105,7 +159,7 @@ export function Notice({ tone = 'info', children }: { tone?: 'info' | 'error' | 
   )
 }
 
-export function Badge({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'primary' | 'accent' }) {
+export function Badge({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'primary' | 'accent' | 'danger' }) {
   return (
     <span
       className={cn(
@@ -113,6 +167,7 @@ export function Badge({ children, tone = 'muted' }: { children: ReactNode; tone?
         tone === 'muted' && 'bg-muted text-muted-foreground',
         tone === 'primary' && 'bg-secondary text-primary',
         tone === 'accent' && 'bg-accent text-accent-foreground',
+        tone === 'danger' && 'bg-destructive/10 text-destructive',
       )}
     >
       {children}

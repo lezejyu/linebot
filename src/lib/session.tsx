@@ -27,6 +27,18 @@ function takeInviteToken() {
   return token
 }
 
+/** 推播連結的 ?go=finance/entry/RM2027-001：登入完成後開到那一頁 */
+function openLinkedPage() {
+  const params = new URLSearchParams(window.location.search)
+  const go = params.get('go')
+  if (!go) return
+  params.delete('go')
+  const qs = params.toString()
+  const hash = /^[a-z0-9/-]+$/i.test(go) ? `#/${go}` : window.location.hash
+  window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
+  window.location.hash = hash
+}
+
 const SessionContext = createContext<SessionValue | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -37,6 +49,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const liff = await initLiff()
       // liff.init() 完成後，邀請連結的參數才會出現在網址上
       const inviteToken = takeInviteToken()
+      openLinkedPage()
       const me = await api('me')
       setState((prev) => ({ status: 'ready', liff, me, inviteToken: inviteToken ?? (prev.status === 'ready' ? prev.inviteToken : null) }))
     } catch (err) {

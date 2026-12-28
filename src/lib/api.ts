@@ -1,5 +1,4 @@
 import { initLiff } from './liff'
-import { mockCall } from './mockApi'
 import type { Api } from './types'
 
 const GAS_URL = import.meta.env.VITE_GAS_URL as string | undefined
@@ -28,6 +27,7 @@ export async function api<K extends keyof Api>(action: K, ...args: Payload<K> ex
 
   if (!GAS_URL) {
     try {
+      const { mockCall } = await import('./mockApi') // 只有開發模式才載入
       return (await mockCall(profile.userId, profile.displayName, action, payload)) as ReturnType<Api[K]>
     } catch (err) {
       const e = err as { code?: string; message?: string }

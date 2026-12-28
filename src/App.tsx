@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { PageTransition } from '@/components/animate-ui/page-transition'
 import { BottomNav } from '@/components/BottomNav'
-import { canManageHouseholds } from '@/lib/roles'
+import { canManageHouseholds, isCommittee } from '@/lib/roles'
 import { SessionProvider, useSession } from '@/lib/session'
 import Home from '@/pages/Home'
 import ComingSoon from '@/pages/ComingSoon'
@@ -12,6 +12,13 @@ import Household from '@/pages/Household'
 import Directory from '@/pages/Directory'
 import Info from '@/pages/Info'
 import AdminHouseholds from '@/pages/AdminHouseholds'
+import AdminPositions from '@/pages/AdminPositions'
+import EntryPage from '@/pages/finance/EntryPage'
+import Expense from '@/pages/finance/Expense'
+import Fees from '@/pages/finance/Fees'
+import Finance from '@/pages/finance/Finance'
+import LedgerPage from '@/pages/finance/LedgerPage'
+import Pay from '@/pages/finance/Pay'
 
 function Gate() {
   const state = useSession()
@@ -64,7 +71,14 @@ function Gate() {
           <Route path="/household" element={<Household />} />
           <Route path="/directory" element={<Directory />} />
           <Route path="/admin/households" element={guard(canAdmin, <AdminHouseholds />)} />
-          <Route path="/finance" element={<ComingSoon title="財務報帳" />} />
+          <Route path="/admin/positions" element={guard(me.isAdmin, <AdminPositions />)} />
+          <Route path="/finance" element={<Finance />} />
+          <Route path="/finance/pay" element={<Pay />} />
+          <Route path="/finance/claim" element={<Expense key="CR" kind="CR" />} />
+          <Route path="/finance/expense" element={guard(me.positions.includes('財務委員'), <Expense key="RE" kind="RE" />)} />
+          <Route path="/finance/entry/:id" element={<EntryPage />} />
+          <Route path="/finance/ledger" element={<LedgerPage />} />
+          <Route path="/finance/fees" element={guard(isCommittee(me), <Fees />)} />
           <Route path="/parking" element={<ComingSoon title="機車格抽籤" />} />
           <Route path="/meetings" element={<ComingSoon title="會議" />} />
           <Route path="/info" element={<Info />} />
