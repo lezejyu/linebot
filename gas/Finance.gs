@@ -527,30 +527,37 @@ function notify_(userIds, title, id, item, amount) {
   });
 }
 
-/** 每天早上由觸發器執行：1、5、9 月的 10 日提醒、20 日催繳 */
+/** 每天早上由觸發器執行。兩種提醒互不影響 */
 function dailyJob() {
-  try {
-    const today = today_();
-    const day = today.slice(8);
-    if (['01', '05', '09'].indexOf(today.slice(5, 7)) < 0 || (day !== '10' && day !== '20')) return;
-    const opening = opening_();
-    if (!opening || opening.date > today) return;
-    const period = periodOf_(today);
-    const label = periodLabel_(period);
-    const payments = table_('payments').rows;
-    const link = '\n' + LIFF_URL + '?go=finance';
-    const unpaid = table_('households').rows.filter((h) => feeState_(payments, h.unit, period) !== 'confirmed');
-    unpaid.forEach((h) => {
-      const state = feeState_(payments, h.unit, period);
-      if (!h.head_user_id || state === 'pending') return;
-      pushText_(h.head_user_id, (day === '10' ? '管理費繳費提醒\n' : '管理費尚未入帳\n') + h.unit + '　' + label + link);
-    });
-    if (day === '20' && unpaid.length) {
-      const text = label + '管理費尚未入帳：\n' + unpaid.map((h) => h.unit).join('、') + link;
-      [...new Set(POSITIONS.map(holder_).filter(Boolean))].forEach((uid) => pushText_(uid, text));
+  [feeReminders_, meetingReminders_].forEach((job) => {
+    try {
+      job();
+    } catch (err) {
+      notifyError_(job.name, err);
     }
-  } catch (err) {
-    notifyError_('dailyJob', err);
+  });
+}
+
+/** 管理費：1、5、9 月的 10 日提醒、20 日催繳 */
+function feeReminders_() {
+  const today = today_();
+  const day = today.slice(8);
+  if (['01', '05', '09'].indexOf(today.slice(5, 7)) < 0 || (day !== '10' && day !== '20')) return;
+  const opening = opening_();
+  if (!opening || opening.date > today) return;
+  const period = periodOf_(today);
+  const label = periodLabel_(period);
+  const payments = table_('payments').rows;
+  const link = '\n' + LIFF_URL + '?go=finance';
+  const unpaid = table_('households').rows.filter((h) => feeState_(payments, h.unit, period) !== 'confirmed');
+  unpaid.forEach((h) => {
+    const state = feeState_(payments, h.unit, period);
+    if (!h.head_user_id || state === 'pending') return;
+    pushText_(h.head_user_id, (day === '10' ? '管理費繳費提醒\n' : '管理費尚未入帳\n') + h.unit + '　' + label + link);
+  });
+  if (day === '20' && unpaid.length) {
+    const text = label + '管理費尚未入帳：\n' + unpaid.map((h) => h.unit).join('、') + link;
+    [...new Set(POSITIONS.map(holder_).filter(Boolean))].forEach((uid) => pushText_(uid, text));
   }
 }
 

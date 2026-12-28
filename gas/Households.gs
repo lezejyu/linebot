@@ -290,12 +290,17 @@ function adminSetPosition_(user, p) {
   return withLock_(() => {
     const target = activeMember_(p.userId);
     if (!target) throw new AppError('not_found', '這位使用者尚未登記為住戶');
-    const positions = table_('positions');
-    positions.rows.filter((r) => r.position === p.position && !r.until).forEach((r) => positions.update(r, { until: now_() }));
-    positions.append({ position: p.position, user_id: target.user_id, since: now_() });
-    audit_(user.userId, 'set_position', p.position, { to: target.user_id, name: target.name });
+    assignPosition_(user.userId, p.position, target, 'set_position');
     return { position: p.position, name: target.name, unit: target.unit };
   });
+}
+
+/** 換人擔任職位：前一任同時卸任。只能在 withLock_() 裡呼叫 */
+function assignPosition_(actor, position, target, action) {
+  const positions = table_('positions');
+  positions.rows.filter((r) => r.position === position && !r.until).forEach((r) => positions.update(r, { until: now_() }));
+  positions.append({ position: position, user_id: target.user_id, since: now_() });
+  audit_(actor, action, position, { to: target.user_id, name: target.name });
 }
 
 /* ---------- 輸入檢查 ---------- */

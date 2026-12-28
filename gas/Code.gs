@@ -10,7 +10,7 @@
  *   ADMIN_USER_IDS          系統管理員的 LINE userId，多位用逗號分隔
  *   DEVELOPER_LINE_USER_ID  開發者 userId（錯誤通知）
  *   SHEET_ID、CODE_SALT     由 setup() 自動建立，不需手動填
- *   RECEIPT_FOLDER_ID       收據資料夾，同樣由 setup() 建立
+ *   RECEIPT_FOLDER_ID、MEETING_FOLDER_ID   收據與會議資料夾，同樣由 setup() 建立
  */
 
 const props = PropertiesService.getScriptProperties();
@@ -78,6 +78,29 @@ const ACTIONS = {
   feeStatus: (user, p) => feeStatus_(user, p),
   setFee: (user, p) => setFee_(user, p),
   setOpening: (user, p) => setOpening_(user, p),
+
+  // 會議
+  meetings: (user) => meetings_(user),
+  meetingPeople: (user) => meetingPeople_(user),
+  meeting: (user, p) => meeting_(user, p),
+  createMeeting: (user, p) => createMeeting_(user, p),
+  updateMeeting: (user, p) => updateMeeting_(user, p),
+  setNextMeeting: (user, p) => setNextMeeting_(user, p),
+  startMeeting: (user, p) => startMeeting_(user, p),
+  cancelMeeting: (user, p) => cancelMeeting_(user, p),
+  meetingQr: (user, p) => meetingQr_(user, p),
+  checkIn: (user, p) => checkIn_(user, p),
+  setProxies: (user, p) => setProxies_(user, p),
+  setAttendance: (user, p) => setAttendance_(user, p),
+  saveMinute: (user, p) => saveMinute_(user, p),
+  deleteMinute: (user, p) => deleteMinute_(user, p),
+  addAttachment: (user, p) => addAttachment_(user, p),
+  removeAttachment: (user, p) => removeAttachment_(user, p),
+  meetingFile: (user, p) => meetingFile_(user, p),
+  submitMeeting: (user, p) => submitMeeting_(user, p),
+  decideMeeting: (user, p) => decideMeeting_(user, p),
+  rebuildMeetingDoc: (user, p) => rebuildMeetingDoc_(user, p),
+  acceptPosition: (user, p) => acceptPosition_(user, p),
 };
 
 /** 向 LINE 驗證 LIFF ID token */

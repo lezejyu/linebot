@@ -15,7 +15,9 @@ const store = {}; const cache = {}; const files = {}; const pushed = []; const t
 // 可以指定「現在」的時鐘，用來測試期別與每日提醒
 let clock = null;
 class FakeDate extends Date { constructor(...a){ if(a.length) super(...a); else super(FakeDate.now()) } static now(){ return clock ?? Date.now() } }
-const folder = () => ({ getId:()=>'FOLDER', createFolder:()=>folder(), createFile:b=>{ const id='F'+(Object.keys(files).length+1); files[id]=b; return { getId:()=>id } } });
+const put = b => { const id='F'+(Object.keys(files).length+1); files[id]=b; return id };
+const docs = [];
+const folder = () => ({ getId:()=>'FOLDER', createFolder:()=>folder(), createFile:b=>{ const id=put(b); return { getId:()=>id } } });
 const trigger = { timeBased(){return this}, everyDays(){return this}, atHour(){return this}, inTimezone(){return this}, create(){ triggers.push({ getHandlerFunction:()=>'dailyJob' }) } };
 const ctx = {
   console, Date: FakeDate, isNaN, JSON, Math, Set, Error, String, Number, Array, Object,
@@ -23,7 +25,9 @@ const ctx = {
   SpreadsheetApp:{ create:()=>ss, openById:()=>ss },
   CacheService:{ getScriptCache:()=>({ get:k=>cache[k]??null, put:(k,v)=>{cache[k]=v}, remove:k=>{delete cache[k]} }) },
   LockService:{ getScriptLock:()=>({ tryLock:()=>true, releaseLock(){} }) },
-  DriveApp:{ createFolder:folder, getFolderById:folder, getFileById:id=>({ getBlob:()=>files[id] }) },
+  DriveApp:{ createFolder:folder, getFolderById:folder, getFileById:id=>({ getBlob:()=>files[id], moveTo(){}, getAs:()=>({ setName(name){ return { name, getBytes:()=>[...Buffer.from('PDF')] } } }) }) },
+  DocumentApp:{ ParagraphHeading:{TITLE:'t',HEADING1:'1',HEADING2:'2'}, create:()=>{ const lines=[]; const id=put({}); docs.push(lines); const img={ getWidth:()=>900, getHeight:()=>600, setWidth(){return img}, setHeight(){return img} };
+    return { getId:()=>id, saveAndClose(){}, getBody:()=>({ appendParagraph:t=>{ lines.push(t); return { setHeading(){} } }, appendImage:()=>{ lines.push('[圖片]'); return img } }) } } },
   ScriptApp:{ getProjectTriggers:()=>triggers, newTrigger:()=>trigger },
   Utilities:{ base64Decode:s=>[...Buffer.from(s,'base64')], base64Encode:b=>Buffer.from(b).toString('base64'), newBlob:(bytes,mime,name)=>({ name, mime, getBytes:()=>bytes }), getUuid:()=>crypto.randomUUID(), DigestAlgorithm:{SHA_256:'s'}, Charset:{UTF_8:'u'},
     computeDigest:(a,v)=>[...crypto.createHash('sha256').update(String(v)).digest()].map(b=>b>127?b-256:b) },
@@ -31,7 +35,7 @@ const ctx = {
   ContentService:{ createTextOutput:t=>({ setMimeType(){ return t } }), MimeType:{JSON:'j'} },
 };
 vm.createContext(ctx);
-const src = ['Code.gs','Db.gs','Households.gs','Finance.gs'].map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
+const src = ['Code.gs','Db.gs','Households.gs','Finance.gs','Meetings.gs'].map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
 vm.runInContext(src + '\n;globalThis.__A = ACTIONS; globalThis.__setup = setup; globalThis.__daily = dailyJob; globalThis.__AppError = AppError;', ctx);
 const A = ctx.__A;
 store.ADMIN_USER_IDS = 'Uadmin';
@@ -162,3 +166,93 @@ assert(daily('2027-01-11').length===0 && daily('2027-02-10').length===0, '其他
 assert(daily('2027-01-20').length===7, '20 日催繳並通知三位委員');
 clock = Date.parse('2027-12-02T01:00:00Z');
 assert(call('Ures','financeHome').periods.at(-1).key==='2028-1', '12 月起可預繳明年第一期');
+
+/* ---------- 會議 ---------- */
+clock = Date.parse('2027-12-10T10:00:00Z');
+const mt = (o={}) => ({type:'general',date:'2027-12-20',time:'19:30',place:'一樓大廳',agenda:'年度報告',recorders:['Ures'],...o});
+assert(call('Ures','createMeeting',mt()).ERR==='forbidden', '只有主委能建立會議');
+assert(call('Uchair','createMeeting',mt({date:'2027-12-09'})).ERR==='bad_request', '會議日期不能是過去');
+let n0 = pushed.length;
+const g = call('Uchair','createMeeting',mt({requestId:'m1'})).id;
+assert(call('Uchair','createMeeting',mt({requestId:'m1'})).id===g && pushed.length-n0===sheets.members.data.slice(1).filter(r=>!r[6]).length, '建立會議通知全體住戶，重送不重複');
+assert(call('Ures','meeting',{id:g}).title==='116 年第一次社區會議', '標題自動編號');
+const g2 = call('Uchair','createMeeting',mt()).id;
+assert(call('Ures','meeting',{id:g2}).title==='116 年第二次社區會議', '次數遞增');
+assert(call('Uchair','cancelMeeting',{id:g2}).status==='cancelled' && call('Ures','meetings').rows.length===1, '取消會議');
+assert(call('Ures','saveMinute',{id:g,section:'主席致詞',content:'x'}).ERR==='conflict', '開始前不能寫紀錄');
+clock = Date.parse('2027-12-20T11:30:00Z');
+call('Uchair','startMeeting',{id:g});
+assert(call('Uother2','meetingQr',{id:g}).ERR==='forbidden', '一般住戶拿不到簽到碼');
+const token = () => call('Ures','meetingQr',{id:g}).url.split('/').pop();
+const t1 = token();
+assert(/^[a-z0-9]{12}$/.test(t1), '簽到碼格式');
+assert(call('Uother2','checkIn',{id:g,token:'bad'}).ERR==='expired', '錯的簽到碼被拒');
+clock += 60e3; assert(token()!==t1 && call('Uother2','checkIn',{id:g,token:t1}).unit==='3-1', '60 秒內的簽到碼仍可用');
+clock += 60e3; assert(call('Ufin','checkIn',{id:g,token:t1}).ERR==='expired', '過期的簽到碼被拒');
+assert(call('Ufin','setProxies',{id:g,units:['2-2']}).ERR==='forbidden', '沒簽到不能代理');
+call('Uother2','setProxies',{id:g,units:['5-1','2-2','3-1']});
+assert(call('Ures','meeting',{id:g}).attendance.length===3, '一人可代理多戶，每戶計一次');
+call('Ures','checkIn',{id:g,token:token()});
+assert(call('Ures','setProxies',{id:g,units:['2-2']}).ERR==='conflict', '已被代理的戶不能重複代理');
+call('Ufin','checkIn',{id:g,token:token()});
+assert(call('Ures','meeting',{id:g}).attendance.find(a=>a.unit==='5-1').proxyBy==='', '本人到場後取代代理');
+assert(call('Ures','setAttendance',{id:g,unit:'2-3',present:true,proxyBy:'4-1'}).ERR==='bad_request', '代理的戶必須在場');
+call('Ures','setAttendance',{id:g,unit:'5-3',present:true}); call('Ures','setAttendance',{id:g,unit:'2-3',present:true,proxyBy:'5-3'});
+call('Ures','setAttendance',{id:g,unit:'5-3',present:false});
+assert(!call('Ures','meeting',{id:g}).attendance.some(a=>['5-3','2-3'].includes(a.unit)), '取消出席時一併取消代理');
+assert(call('Uother2','setAttendance',{id:g,unit:'5-3',present:true}).ERR==='forbidden', '一般住戶不能代勾');
+
+assert(call('Uchair','submitMeeting',{id:g}).ERR==='bad_request', '沒有紀錄不能送審');
+call('Ures','saveMinute',{id:g,section:'議題決議',group:'向建商提議事項',content:'修繕外牆',yes:4,no:1});
+assert(call('Ures','saveMinute',{id:g,section:'議題決議',content:'x',yes:10,no:5}).ERR==='bad_request', '票數不能超過戶數');
+assert(call('Ures','saveMinute',{id:g,section:'討論',content:'x'}).ERR==='bad_request', '程序要符合會議類型');
+call('Uchair','saveMinute',{id:g,section:'主席致詞',content:'感謝大家'});
+const chairMin = call('Ures','meeting',{id:g}).minutes.find(m=>m.section==='主席致詞');
+assert(!chairMin.canEdit && call('Ures','deleteMinute',{id:g,minuteId:chairMin.id}).ERR==='forbidden', '紀錄人不能改別人的條目');
+assert(call('Uother2','meeting',{id:g}).minutes.length===0, '定稿前一般住戶看不到內容');
+const rot = {主任委員:'Ures',財務委員:'Uother2',監察委員:'Usup'};
+assert(call('Ures','saveMinute',{id:g,rotation:{...rot,財務委員:'Ures'}}).ERR==='bad_request', '三個職位要不同人');
+call('Ures','saveMinute',{id:g,rotation:rot,content:'自 117 年起'});
+assert(call('Uchair','saveMinute',{id:g,rotation:rot}).ERR==='duplicate', '輪替項目只能有一個');
+call('Ures','addAttachment',{id:g,name:'現場照片.jpg',file:{mime:'image/jpeg',data:'QUJD'}});
+const att = call('Ures','meeting',{id:g}).attachments[0];
+assert(call('Uother2','meetingFile',{id:g,attachmentId:att.id}).ERR==='forbidden' && call('Ufin','meetingFile',{id:g,attachmentId:att.id}).data==='QUJD', '定稿前附件只有委員與紀錄人可看');
+call('Ures','setNextMeeting',{id:g,text:'117 年 6 月'});
+
+assert(call('Ures','submitMeeting',{id:g}).ERR==='forbidden', '只有主委能送審');
+call('Uchair','submitMeeting',{id:g});
+assert(call('Ures','saveMinute',{id:g,section:'主席致詞',content:'x'}).ERR==='conflict', '審核中鎖定編輯');
+assert(call('Ures','decideMeeting',{id:g,approve:true}).ERR==='forbidden', '非委員不能審核');
+call('Uchair','decideMeeting',{id:g,approve:true});
+assert(call('Uchair','decideMeeting',{id:g,approve:true}).ERR==='conflict', '不能重複審核');
+assert(call('Ufin','meetings').rows[0].needsMe && !call('Uchair','meetings').rows[0].needsMe, '列表標示輪到誰審核');
+assert(call('Ufin','decideMeeting',{id:g,approve:false}).ERR==='bad_request', '退回要寫理由');
+assert(call('Ufin','decideMeeting',{id:g,approve:false,reason:'票數有誤'}).status==='open', '退回後回到編輯');
+assert(call('Ures','meeting',{id:g}).returned.reason==='票數有誤', '紀錄人看得到退回理由');
+call('Uchair','submitMeeting',{id:g});
+assert(call('Uchair','meeting',{id:g}).approvals.every(a=>!a.decision), '重新送審後全部重新表決');
+const at = day => { clock = Date.parse(day+'T01:00:00Z'); const n = pushed.length; ctx.__daily(); return pushed.slice(n) };
+assert(at('2027-12-23').length===0, '3 天內不催');
+call('Usup','decideMeeting',{id:g,approve:true});
+assert(at('2027-12-24').map(m=>m.to).sort().join()==='Uchair,Ufin', '超過 3 天每日提醒還沒審核的委員');
+assert(at('2027-12-30').filter(m=>/尚未定稿/.test(m.messages[0].text)).map(m=>m.to).join()==='Uchair', '第 10 天通知主委');
+assert(call('Ures','meetings').offices.length===0, '定稿前不能就任');
+call('Uchair','decideMeeting',{id:g,approve:true});
+assert(call('Ufin','decideMeeting',{id:g,approve:true}).status==='final', '全數通過後定稿');
+const text = docs.at(-1).join('\n');
+assert(/出席：3-1（代 2-2）、4-3、5-1，共 4 戶/.test(text), '文件出席格式');
+assert(/表決：同意 4 票、不同意 1 票/.test(text) && /主任委員 住戶（4-3）/.test(text) && /\[圖片\]/.test(text) && /117 年 6 月/.test(text), '文件包含票數、輪替、圖片、下次會議');
+assert(call('Uother2','meeting',{id:g}).minutes.length===3 && call('Uother2','meetingFile',{id:g,attachmentId:'pdf'}).mime==='application/pdf', '定稿後公開紀錄與 PDF');
+assert(call('Ures','meetings').offices.map(o=>o.position).join()==='主任委員' && call('Usup','meetings').offices.length===0, '新任委員待就任，連任者不用');
+clock += 1000;
+assert(call('Uother2','acceptPosition',{id:g,position:'主任委員'}).ERR==='conflict', '不能就任別人的職位');
+assert(call('Ures','acceptPosition',{id:g,position:'主任委員'}).positions.join()==='主任委員' && call('Uchair','me').positions.length===0, '就任後前任權限移除');
+assert(call('Ures','meetings').offices.length===0, '就任後不再提示');
+clock = Date.parse('2028-01-03T01:00:00Z');
+const c2 = call('Ures','createMeeting',mt({type:'committee',date:'2028-01-05',recorders:[]})).id;
+assert(pushed.at(-1).messages[0].text.includes('117 年管委會會議'), '內部會議標題');
+call('Ures','startMeeting',{id:c2});
+const ct = call('Ures','meetingQr',{id:c2}).url.split('/').pop();
+assert(call('Uchair','checkIn',{id:c2,token:ct}).ERR==='forbidden', '非委員不能簽到內部會議');
+call('Usup','checkIn',{id:c2,token:ct});
+assert(call('Usup','setProxies',{id:c2,units:['2-1']}).ERR==='bad_request', '內部會議不能代理');

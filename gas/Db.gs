@@ -18,12 +18,20 @@ const SCHEMA = {
   ],
   fees: ['unit', 'amount', 'updated_at'],
   settings: ['key', 'value'],
+  meetings: [
+    'id', 'type', 'title', 'date', 'time', 'place', 'agenda', 'recorders', 'status', 'round', 'next_meeting', 'qr_secret', 'folder_id',
+    'doc_id', 'pdf_id', 'created_by', 'created_at', 'submitted_at', 'finalized_at',
+  ],
+  attendance: ['meeting_id', 'unit', 'user_id', 'name', 'proxy_by', 'method', 'created_at', 'removed_at'],
+  minutes: ['id', 'meeting_id', 'section', 'topic', 'content', 'yes', 'no', 'kind', 'data', 'author_id', 'author_name', 'created_at', 'updated_at', 'deleted_at'],
+  approvals: ['meeting_id', 'round', 'position', 'user_id', 'name', 'decision', 'reason', 'created_at'],
+  attachments: ['id', 'meeting_id', 'file_id', 'name', 'mime', 'user_id', 'created_at', 'removed_at'],
   audit: ['ts', 'actor', 'action', 'target', 'detail'],
 };
 
 /**
  * 第一次部署、或新增工作表與權限後，在 Apps Script 編輯器手動執行一次。重複執行不會動到既有資料。
- * 會建立資料試算表、收據資料夾、登記碼雜湊用的 salt、每日提醒的觸發器，並寫入 12 戶。
+ * 會建立資料試算表、收據與會議資料夾、登記碼雜湊用的 salt、每日提醒的觸發器，並寫入 12 戶。
  */
 function setup() {
   let ss;
@@ -37,6 +45,7 @@ function setup() {
   if (!props.getProperty('CODE_SALT')) props.setProperty('CODE_SALT', Utilities.getUuid() + Utilities.getUuid());
 
   if (!props.getProperty('RECEIPT_FOLDER_ID')) props.setProperty('RECEIPT_FOLDER_ID', DriveApp.createFolder('樂澤居收據').getId());
+  if (!props.getProperty('MEETING_FOLDER_ID')) props.setProperty('MEETING_FOLDER_ID', DriveApp.createFolder('樂澤居會議紀錄').getId());
   if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'dailyJob')) {
     ScriptApp.newTrigger('dailyJob').timeBased().everyDays(1).atHour(9).inTimezone('Asia/Taipei').create();
   }
