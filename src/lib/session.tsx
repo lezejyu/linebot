@@ -58,7 +58,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const inviteToken = takeInviteToken()
       openLinkedPage()
       dropLoginHash()
-      if (!inviteToken) void preload() // 和身分同時讀，首頁出現時資料多半已經在路上
+      if (!inviteToken) void preload(/^#\/meetings\/(MT[\d-]+)/.exec(window.location.hash)?.[1]) // 和身分同時讀，首頁出現時資料多半已經在路上
       const me = await api('me')
       setState((prev) => ({ status: 'ready', liff, me, inviteToken: inviteToken ?? (prev.status === 'ready' ? prev.inviteToken : null) }))
     } catch (err) {

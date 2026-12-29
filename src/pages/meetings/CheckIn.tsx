@@ -29,7 +29,7 @@ export default function CheckIn() {
 function Done({ id, unit }: { id: string; unit: string }) {
   const navigate = useNavigate()
   const reduce = useReducedMotion()
-  const { data, error } = useApi('meeting', { id }, { fresh: true })
+  const { data, error } = useApi('meeting', { id })
   const open = () => navigate(`/meetings/${id}`, { replace: true })
   return (
     <Page title={`${unit} 簽到完成`} subtitle={data?.title} back={false}>

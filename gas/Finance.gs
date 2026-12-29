@@ -518,19 +518,13 @@ function receipt_(user, p) {
 /** 推播只寫單號、項目、金額和連結。通知失敗不影響已完成的動作 */
 function notify_(userIds, title, id, item, amount) {
   const text = title + '\n' + id + '｜' + item + '｜NT$ ' + Number(amount).toLocaleString('en-US') + '\n' + LIFF_URL + '?go=finance/entry/' + id;
-  [...new Set(userIds.filter(Boolean))].forEach((uid) => {
-    try {
-      pushText_(uid, text);
-    } catch (err) {
-      console.error('推播失敗', id, err);
-    }
-  });
+  pushAll_(userIds, text);
 }
 
 /** 每天早上由觸發器執行。兩種提醒互不影響 */
 function dailyJob() {
   beginRequest_();
-  [feeReminders_, meetingReminders_].forEach((job) => {
+  [feeReminders_, meetingReminders_, buildPendingDocs].forEach((job) => {
     try {
       job();
     } catch (err) {

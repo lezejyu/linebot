@@ -29,12 +29,14 @@ export default function MeetingPage() {
   const [actionError, setActionError] = useState('')
   const live = data?.status === 'open'
 
-  // 進行中時定期更新出席與大家新增的紀錄；畫面在背景時不讀取
+  const waitingPdf = !!data?.pdfPending
+
+  // 進行中時定期更新出席與大家新增的紀錄，剛定稿時等文件產生；畫面在背景時不讀取
   useEffect(() => {
-    if (!live) return
-    const timer = setInterval(() => document.visibilityState === 'visible' && void reload(), 20_000)
+    if (!live && !waitingPdf) return
+    const timer = setInterval(() => document.visibilityState === 'visible' && void reload(), waitingPdf ? 10_000 : 20_000)
     return () => clearInterval(timer)
-  }, [live, reload])
+  }, [live, waitingPdf, reload])
 
   if (!data) return <Page title="會議">{error ? <Notice tone="error">{error}</Notice> : <Loading />}</Page>
 
@@ -42,19 +44,16 @@ export default function MeetingPage() {
     setBusy(name)
     setActionError('')
     try {
-      await work()
+      await work() // 回應已附上更新後的會議，不用再讀一次
       setPanel(null)
     } catch (err) {
       setActionError(errorText(err))
+      await reload()
     }
-    await Promise.all([reload(), list.reload()])
     setBusy('')
   }
 
-  const saved = async () => {
-    await reload()
-    setPanel(null)
-  }
+  const saved = () => setPanel(null)
   const started = data.status !== 'scheduled'
   const canRead = data.status === 'final' || data.can.record || data.approvals.length > 0 || data.minutes.length > 0
   const offices = list.data?.offices.filter((o) => o.meetingId === id) ?? []
@@ -152,7 +151,7 @@ export default function MeetingPage() {
           </Section>
         )}
 
-        {started && <Attachments meeting={data} onChanged={reload} />}
+        {started && <Attachments meeting={data} />}
 
         {data.approvals.length > 0 && (
           <Section title="定稿審核">
@@ -205,7 +204,7 @@ export default function MeetingPage() {
       </div>
 
       <Sheet open={!!panel} onClose={() => setPanel(null)} title={!panel ? '' : panel.kind === 'minute' ? (panel.rotation ? '管委會輪替' : panel.minute ? '修改紀錄' : '新增紀錄') : PANEL_TITLE[panel.kind]}>
-        {panel?.kind === 'attendance' && <AttendanceForm meeting={data} onChanged={reload} />}
+        {panel?.kind === 'attendance' && <AttendanceForm meeting={data} onFailed={reload} />}
         {panel?.kind === 'proxy' && <ProxyForm meeting={data} onSaved={saved} />}
         {panel?.kind === 'minute' && (
           <>

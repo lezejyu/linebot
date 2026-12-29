@@ -8,7 +8,7 @@ import { errorText } from '@/lib/useApi'
 const VOTE_SECTIONS = ['議題決議', '臨時動議']
 
 /** 新增或修改一條紀錄；rotation 為 true 時是「管委會輪替」項目 */
-export function MinuteForm({ meeting, minute, section: initial, rotation, onSaved }: { meeting: Meeting; minute?: Minute; section: string; rotation: boolean; onSaved: () => Promise<void> }) {
+export function MinuteForm({ meeting, minute, section: initial, rotation, onSaved }: { meeting: Meeting; minute?: Minute; section: string; rotation: boolean; onSaved: () => void }) {
   const [section, setSection] = useState(minute?.section ?? initial)
   const [group, setGroup] = useState(minute?.group ?? '')
   const [content, setContent] = useState(minute?.content ?? '')
@@ -28,7 +28,7 @@ export function MinuteForm({ meeting, minute, section: initial, rotation, onSave
     setError('')
     try {
       await api('saveMinute', { id: meeting.id, minuteId: minute?.id, section, group, content, yes: canVote ? yes : '', no: canVote ? no : '', rotation: rotation ? people : undefined })
-      await onSaved()
+      onSaved()
     } catch (err) {
       setError(errorText(err))
       setBusy(false)

@@ -101,21 +101,23 @@ async function loadBatch(wanted: { action: keyof Api; payload?: unknown }[]) {
   await job
 }
 
-/** 開啟時預先讀取常用頁面，再讀最近三場會議的內容 */
-export async function preload() {
-  await loadBatch(PRELOAD)
+/** 開啟時預先讀取常用頁面，再讀最近三場會議的內容。從通知連結開啟時，那場會議一起讀 */
+export async function preload(meetingId?: string) {
+  await loadBatch(meetingId ? [{ action: 'meeting', payload: { id: meetingId } }, ...PRELOAD] : PRELOAD)
   const meetings = entries.get(keyOf('meetings'))?.data as ReturnType<Api['meetings']> | undefined
-  await loadBatch((meetings?.rows ?? []).slice(0, 3).map((m) => ({ action: 'meeting', payload: { id: m.id } })))
+  await loadBatch((meetings?.rows ?? []).slice(0, 3).filter((m) => m.id !== meetingId).map((m) => ({ action: 'meeting', payload: { id: m.id } })))
 }
 
-/** 寫入資料後，已讀過的內容都視為過期，並在背景更新常用頁面 */
+/** 寫入資料後，已讀過的內容都視為過期；回應附上的新內容直接存入，其餘常用頁面在背景更新 */
 let timer: ReturnType<typeof setTimeout> | undefined
-onWrite(() => {
+onWrite((result) => {
   writes++
   const stale = Date.now() - FRESH_MS
   entries.forEach((e, key) => entries.set(key, { ...e, at: Math.min(e.at, stale) }))
+  const views = (result as { views?: { action: keyof Api; payload?: unknown; data: unknown }[] } | undefined)?.views
+  views?.forEach((v) => store(v.action, v.payload, v.data))
   clearTimeout(timer)
   timer = setTimeout(() => {
-    void loadBatch(PRELOAD.filter((c) => entries.has(keyOf(c.action, c.payload))))
+    void loadBatch(PRELOAD.filter((c) => Date.now() - (entries.get(keyOf(c.action, c.payload))?.at ?? Infinity) >= FRESH_MS))
   }, 1_000)
 })

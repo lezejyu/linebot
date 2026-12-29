@@ -8,6 +8,7 @@ function mkSheet(name){ const data=[]; return { data, name,
     setNumberFormat(){return this}, setFontWeight(){return this},
     setValues(v){ for(let i=0;i<nr;i++){ data[r-1+i]=data[r-1+i]||[]; for(let j=0;j<nc;j++) data[r-1+i][c-1+j]=v[i][j]; } return this },
     getValues(){ const out=[]; for(let i=0;i<nr;i++){ const row=[]; for(let j=0;j<nc;j++) row.push((data[r-1+i]||[])[c-1+j] ?? ''); out.push(row);} return out } } },
+  getDataRange(){ return this.getRange(1,1,data.length,Math.max(...data.map(r=>r.length))) },
   setFrozenRows(){} } }
 const ss = { getId:()=>'SS', getUrl:()=>'url', getSheets:()=>Object.values(sheets),
   getSheetByName:n=>sheets[n]||null, insertSheet:n=>(sheets[n]=mkSheet(n)), deleteSheet(){} };
@@ -18,7 +19,8 @@ class FakeDate extends Date { constructor(...a){ if(a.length) super(...a); else 
 const put = b => { const id='F'+(Object.keys(files).length+1); files[id]=b; return id };
 const docs = [];
 const folder = () => ({ getId:()=>'FOLDER', createFolder:()=>folder(), createFile:b=>{ const id=put(b); return { getId:()=>id } } });
-const trigger = { timeBased(){return this}, everyDays(){return this}, atHour(){return this}, inTimezone(){return this}, create(){ triggers.push({ getHandlerFunction:()=>'dailyJob' }) } };
+const trigger = name => ({ timeBased(){return this}, everyDays(){return this}, atHour(){return this}, inTimezone(){return this}, after(){return this}, create(){ triggers.push({ getHandlerFunction:()=>name }) } });
+let batches = 0;
 const ctx = {
   console, Date: FakeDate, isNaN, JSON, Math, Set, Error, String, Number, Array, Object,
   PropertiesService:{ getScriptProperties:()=>({ getProperties:()=>({...store}), setProperty:(k,v)=>{store[k]=v} }) },
@@ -28,15 +30,15 @@ const ctx = {
   DriveApp:{ createFolder:folder, getFolderById:folder, getFileById:id=>({ getBlob:()=>files[id], moveTo(){}, getAs:()=>({ setName(name){ return { name, getBytes:()=>[...Buffer.from('PDF')] } } }) }) },
   DocumentApp:{ ParagraphHeading:{TITLE:'t',HEADING1:'1',HEADING2:'2'}, create:()=>{ const lines=[]; const id=put({}); docs.push(lines); const img={ getWidth:()=>900, getHeight:()=>600, setWidth(){return img}, setHeight(){return img} };
     return { getId:()=>id, saveAndClose(){}, getBody:()=>({ appendParagraph:t=>{ lines.push(t); return { setHeading(){} } }, appendImage:()=>{ lines.push('[圖片]'); return img } }) } } },
-  ScriptApp:{ getProjectTriggers:()=>triggers, newTrigger:()=>trigger },
+  ScriptApp:{ getProjectTriggers:()=>[...triggers], newTrigger:trigger, deleteTrigger:t=>triggers.splice(triggers.indexOf(t),1) },
   Utilities:{ base64Decode:s=>[...Buffer.from(s,'base64')], base64Encode:b=>Buffer.from(b).toString('base64'), newBlob:(bytes,mime,name)=>({ name, mime, getBytes:()=>bytes }), getUuid:()=>crypto.randomUUID(), DigestAlgorithm:{SHA_256:'s'}, Charset:{UTF_8:'u'},
     computeDigest:(a,v)=>[...crypto.createHash('sha256').update(String(v)).digest()].map(b=>b>127?b-256:b) },
-  UrlFetchApp:{ fetch:(url,o)=>(/push$/.test(url) && pushed.push(JSON.parse(o.payload)), { getResponseCode:()=>200, getContentText:()=>'{}' }) },
+  UrlFetchApp:{ fetch:(url,o)=>(/push$/.test(url) && pushed.push(JSON.parse(o.payload)), { getResponseCode:()=>200, getContentText:()=>'{}' }), fetchAll:list=>{ batches++; list.forEach(o=>ctx.UrlFetchApp.fetch(o.url,o)) } },
   ContentService:{ createTextOutput:t=>({ setMimeType(){ return t } }), MimeType:{JSON:'j'} },
 };
 vm.createContext(ctx);
 const src = ['Code.gs','Db.gs','Households.gs','Finance.gs','Meetings.gs','Lottery.gs','Info.gs'].map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
-vm.runInContext(src + '\n;globalThis.__A = ACTIONS; globalThis.__setup = setup; globalThis.__begin = beginRequest_; globalThis.__save = saveTableCache_; globalThis.__post = doPost; globalThis.__daily = dailyJob; globalThis.__pick = pickLot_; globalThis.__AppError = AppError;', ctx);
+vm.runInContext(src + '\n;globalThis.__A = ACTIONS; globalThis.__setup = setup; globalThis.__begin = beginRequest_; globalThis.__save = saveTableCache_; globalThis.__post = doPost; globalThis.__docs = buildPendingDocs; globalThis.__daily = dailyJob; globalThis.__pick = pickLot_; globalThis.__AppError = AppError;', ctx);
 const A = ctx.__A;
 store.ADMIN_USER_IDS = 'Uadmin';
 ctx.__setup();
@@ -244,7 +246,12 @@ assert(at('2027-12-24').map(m=>m.to).sort().join()==='Uchair,Ufin', '超過 3 �
 assert(at('2027-12-30').filter(m=>/尚未定稿/.test(m.messages[0].text)).map(m=>m.to).join()==='Uchair', '第 10 天通知主委');
 assert(call('Ures','meetings').offices.length===0, '定稿前不能就任');
 call('Uchair','decideMeeting',{id:g,approve:true});
-assert(call('Ufin','decideMeeting',{id:g,approve:true}).status==='final', '全數通過後定稿');
+const docs0 = docs.length, sends0 = batches;
+const fin = call('Ufin','decideMeeting',{id:g,approve:true});
+assert(fin.status==='final', '全數通過後定稿');
+assert(docs.length===docs0 && batches===sends0+1 && fin.views[0].data.pdfPending && !fin.views[0].data.hasPdf && triggers.some(t=>t.getHandlerFunction()==='buildPendingDocs'), '定稿時不等文件產生，通知一次送出');
+ctx.__docs(); assert(docs.length===docs0+1 && !triggers.some(t=>t.getHandlerFunction()==='buildPendingDocs') && triggers.length===1, '背景產生文件後移除觸發器');
+ctx.__docs(); assert(docs.length===docs0+1, '已有文件不重複產生');
 const text = docs.at(-1).join('\n');
 assert(/出席：3-1（代 2-2）、4-3、5-1，共 4 戶/.test(text), '文件出席格式');
 assert(/表決：同意 4 票、不同意 1 票/.test(text) && /主任委員 住戶（4-3）/.test(text) && /\[圖片\]/.test(text) && /117 年 6 月/.test(text), '文件包含票數、輪替、圖片、下次會議');
@@ -392,4 +399,14 @@ assert(slow.member.name==='新名字' && post('me').data.member.name==='更新�
 // 寫入的判斷直接讀試算表，不看快取
 const row = sheets.members.data.find(r=>r[0]==='Ures' && !r[6]); row[6] = 'x';
 assert(post('updateProfile',{name:'甲',phone:'0911222333'}).ok===false, '寫入前以試算表的內容為準'); row[6] = '';
+// 會議寫入的回應直接附上最新內容，且和重新讀取的一樣
+exp = 4e12; const as = (uid, action, payload) => { ctx.UrlFetchApp.fetch = url => ({ getResponseCode:()=>200, getContentText:()=>JSON.stringify({sub:uid,name:'x',exp}) }); return post(action,payload,'t-'+uid) };
+call('Uadmin','adminSetPosition',{position:'主任委員',userId:'Uchair'});
+const day = new Date(ctx.Date.now()+9*36e5).toISOString().slice(0,10);
+const same = (w, uid) => { const id = w.data.views[0].payload.id; return JSON.stringify(w.data.views[0].data)===JSON.stringify(as(uid,'meeting',{id}).data) && JSON.stringify(w.data.views[1].data)===JSON.stringify(as(uid,'meetings').data) };
+let w = as('Uchair','createMeeting',{type:'general',date:day,time:'19:30',place:'大廳',agenda:'',recorders:[]}); const mid = w.data.id;
+assert(same(w,'Uchair'), '建立會議的回應附上會議與列表');
+const steps = [['startMeeting',{}],['setAttendance',{unit:'4-2',present:true}],['setAttendance',{unit:'2-2',present:true,proxyBy:'4-2'}],['saveMinute',{section:'議題決議',group:'',content:'甲',yes:'3',no:'0'}],['setNextMeeting',{text:'明年'}],['setAttendance',{unit:'4-2',present:false}],['adminVoidMeeting',{reason:'測試'}]];
+for (const [action,p] of steps) { const who = action==='adminVoidMeeting' ? 'Uadmin' : 'Uchair'; w = as(who,action,{id:mid,...p}); assert(w.ok && (action==='adminVoidMeeting' || same(w,who)), action+' 的回應和重新讀取的一致'); }
+reads = 0; as('Uchair','meetings'); assert(reads===0, '寫入後的下一次讀取可以用快取');
 }

@@ -3,7 +3,7 @@
  *
  *   scheduled 已排定 → open 進行中（簽到、紀錄）→ review 定稿審核（鎖定編輯）→ final 已定稿
  *   三位委員都通過才定稿；任一位退回就回到 open，重新送審時全部重新表決。
- *   定稿後產生 Google 文件與 PDF，並推播給所有住戶。
+ *   定稿後推播給所有住戶，並在背景產生 Google 文件與 PDF（約 1 分鐘）。
  */
 
 const MEETING_TYPES = { general: '社區大會', committee: '管委會內部會議' };
@@ -77,16 +77,6 @@ function cleanRecorders_(list, members) {
   const ids = [...new Set(Array.isArray(list) ? list.map(String) : [])];
   if (ids.some((id) => !activeMember_(id, members))) throw new AppError('bad_request', '紀錄人必須是已登記的住戶');
   return ids.join(',');
-}
-
-function pushAll_(userIds, text) {
-  [...new Set(userIds.filter(Boolean))].forEach((uid) => {
-    try {
-      pushText_(uid, text);
-    } catch (err) {
-      console.error('推播失敗', err);
-    }
-  });
 }
 
 const everyone_ = () => table_('members').rows.filter((m) => !m.left_at).map((m) => m.user_id);
@@ -178,6 +168,7 @@ function meeting_(user, p) {
     returned: row.status === 'open' && lastReturn && (role.committee || role.recorder) ? { position: lastReturn.position, reason: lastReturn.reason } : null,
     lottery: (table_('lotteries').rows.find((l) => l.meeting_id === row.id && l.status !== 'void') || {}).status || '',
     hasPdf: row.status === 'final' && !!row.pdf_id,
+    pdfPending: docPending_(row),
     // 給主委選紀錄人、給紀錄人代勾出席用
     people: role.recorder ? members.filter((m) => !m.left_at).map((m) => ({ userId: m.user_id, unit: m.unit, name: m.name })).sort((a, b) => (a.unit < b.unit ? -1 : 1)) : [],
     me: { unit: me.unit, checkedIn: attendance.some((a) => a.user_id === user.userId && !a.proxy_by) },
@@ -185,10 +176,15 @@ function meeting_(user, p) {
       manage: role.chair && ['scheduled', 'open'].indexOf(row.status) >= 0,
       record: editable,
       decide: approvals.some((a) => role.positions.indexOf(a.position) >= 0 && !a.decision) && row.status === 'review',
-      rebuild: role.chair && row.status === 'final',
+      rebuild: role.chair && row.status === 'final' && !row.pdf_id && !docPending_(row),
       void: isAdmin_(user.userId),
     },
   });
+}
+
+/** 剛定稿的 5 分鐘內，文件還在背景產生 */
+function docPending_(row) {
+  return row.status === 'final' && !row.pdf_id && Date.now() - Date.parse(row.finalized_at) < 3e5;
 }
 
 function rotationView_(minute, nameOf) {
@@ -564,17 +560,14 @@ function decideMeeting_(user, p) {
   const row = result.row;
   if (result.status === 'open') pushAll_(committee_().concat(recordersOf_(row)), '會議紀錄被退回，請查看理由\n' + row.title + meetingLink_(row.id));
   if (result.status === 'final') {
-    try {
-      buildMeetingDoc_(row.id);
-    } catch (err) {
-      notifyError_('buildMeetingDoc', err); // 紀錄已定稿，文件可由主委重新產生
-    }
-    pushAll_(everyone_(), '會議紀錄已定稿\n' + row.title + meetingLink_(row.id));
+    const notices = [...new Set(everyone_())].map((to) => ({ to: to, text: '會議紀錄已定稿\n' + row.title + meetingLink_(row.id) }));
     const minute = table_('minutes').rows.find((x) => x.meeting_id === row.id && x.kind === 'rotation' && !x.deleted_at);
     if (minute) {
       const data = JSON.parse(minute.data);
-      POSITIONS.filter((x) => holder_(x) !== data[x]).forEach((x) => pushAll_([data[x]], '你已當選' + x + '，請開啟連結按「就任」' + meetingLink_(row.id)));
+      POSITIONS.filter((x) => holder_(x) !== data[x]).forEach((x) => notices.push({ to: data[x], text: '你已當選' + x + '，請開啟連結按「就任」' + meetingLink_(row.id) }));
     }
+    pushMany_(notices);
+    scheduleDocs_();
   }
   return { id: row.id, status: result.status };
 }
@@ -590,6 +583,31 @@ function acceptPosition_(user, p) {
 }
 
 /* ---------- 產生文件 ---------- */
+
+/** 產生文件要十幾秒，改由觸發器在背景執行，審核的人不用等 */
+function scheduleDocs_() {
+  try {
+    ScriptApp.newTrigger('buildPendingDocs').timeBased().after(1000).create();
+  } catch (err) {
+    notifyError_('scheduleDocs', err);
+    buildPendingDocs();
+  }
+}
+
+/** 由觸發器執行：替已定稿但還沒有文件的會議產生文件。失敗時每日工作會再試，主委也能手動重新產生 */
+function buildPendingDocs() {
+  beginRequest_();
+  // 先移除觸發器再讀資料，這段期間新定稿的會議會有自己的觸發器
+  ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === 'buildPendingDocs').forEach((t) => ScriptApp.deleteTrigger(t));
+  const recent = new Date(Date.now() - 7 * 864e5).toISOString();
+  table_('meetings').rows.filter((m) => m.status === 'final' && !m.pdf_id && m.finalized_at > recent).forEach((m) => {
+    try {
+      buildMeetingDoc_(m.id);
+    } catch (err) {
+      notifyError_('buildMeetingDoc', err);
+    }
+  });
+}
 
 function rebuildMeetingDoc_(user, p) {
   requireChair_(user);

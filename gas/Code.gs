@@ -116,25 +116,25 @@ const ACTIONS = {
   meetings: (user) => meetings_(user),
   meetingPeople: (user) => meetingPeople_(user),
   meeting: (user, p) => meeting_(user, p),
-  createMeeting: (user, p) => createMeeting_(user, p),
-  updateMeeting: (user, p) => updateMeeting_(user, p),
-  setNextMeeting: (user, p) => setNextMeeting_(user, p),
-  startMeeting: (user, p) => startMeeting_(user, p),
-  cancelMeeting: (user, p) => cancelMeeting_(user, p),
+  createMeeting: withMeeting_((user, p) => createMeeting_(user, p)),
+  updateMeeting: withMeeting_((user, p) => updateMeeting_(user, p)),
+  setNextMeeting: withMeeting_((user, p) => setNextMeeting_(user, p)),
+  startMeeting: withMeeting_((user, p) => startMeeting_(user, p)),
+  cancelMeeting: withMeeting_((user, p) => cancelMeeting_(user, p)),
   meetingQr: (user, p) => meetingQr_(user, p),
-  checkIn: (user, p) => checkIn_(user, p),
-  setProxies: (user, p) => setProxies_(user, p),
-  setAttendance: (user, p) => setAttendance_(user, p),
-  saveMinute: (user, p) => saveMinute_(user, p),
-  deleteMinute: (user, p) => deleteMinute_(user, p),
-  addAttachment: (user, p) => addAttachment_(user, p),
-  removeAttachment: (user, p) => removeAttachment_(user, p),
+  checkIn: withMeeting_((user, p) => checkIn_(user, p)),
+  setProxies: withMeeting_((user, p) => setProxies_(user, p)),
+  setAttendance: withMeeting_((user, p) => setAttendance_(user, p)),
+  saveMinute: withMeeting_((user, p) => saveMinute_(user, p)),
+  deleteMinute: withMeeting_((user, p) => deleteMinute_(user, p)),
+  addAttachment: withMeeting_((user, p) => addAttachment_(user, p)),
+  removeAttachment: withMeeting_((user, p) => removeAttachment_(user, p)),
   meetingFile: (user, p) => meetingFile_(user, p),
-  submitMeeting: (user, p) => submitMeeting_(user, p),
-  decideMeeting: (user, p) => decideMeeting_(user, p),
-  rebuildMeetingDoc: (user, p) => rebuildMeetingDoc_(user, p),
+  submitMeeting: withMeeting_((user, p) => submitMeeting_(user, p)),
+  decideMeeting: withMeeting_((user, p) => decideMeeting_(user, p)),
+  rebuildMeetingDoc: withMeeting_((user, p) => rebuildMeetingDoc_(user, p)),
   acceptPosition: (user, p) => acceptPosition_(user, p),
-  adminVoidMeeting: (user, p) => adminVoidMeeting_(user, p),
+  adminVoidMeeting: withMeeting_((user, p) => adminVoidMeeting_(user, p)),
 
   // 機車格抽籤
   parking: (user, p) => parking_(user, p),
@@ -154,6 +154,24 @@ const ACTIONS = {
   info: (user) => info_(user),
   saveInfo: (user, p) => saveInfo_(user, p),
 };
+
+/** 會議的寫入動作：回應附上更新後的會議與列表，畫面不用再多讀一次 */
+function withMeeting_(handler) {
+  return (user, p) => {
+    const out = handler(user, p);
+    const id = out.id || p.id;
+    try {
+      const views = [
+        { action: 'meeting', payload: { id: id }, data: meeting_(user, { id: id }) },
+        { action: 'meetings', data: meetings_(user) },
+      ];
+      return Object.assign({}, out, { views: views });
+    } catch (err) {
+      if (!(err instanceof AppError)) console.error('附上會議內容失敗', err); // 資料已經寫入，畫面會自己重讀
+      return out;
+    }
+  };
+}
 
 /** 向 LINE 驗證 LIFF ID token。驗證過的結果快取到 token 到期為止，快取的 key 是 token 的雜湊值 */
 function verifyIdToken_(idToken) {
@@ -179,19 +197,37 @@ function notifyError_(action, err) {
   console.error(action, err);
   const text = '系統錯誤\n動作：' + action + '\n' + String((err && err.stack) || err).slice(0, 800);
   const to = [props.getProperty('DEVELOPER_LINE_USER_ID')].concat(adminIds_());
-  [...new Set(to.filter(Boolean))].forEach((id) => pushText_(id, text));
+  pushAll_(to, text);
 }
 
 function pushText_(to, text) {
+  pushMany_([{ to: to, text: text }]);
+}
+
+/** 所有通知同時送出，不用一則一則等。通知失敗不影響已經完成的動作 */
+function pushMany_(list) {
   const token = props.getProperty('CHANNEL_ACCESS_TOKEN');
-  if (!token || !to) return;
-  UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {
-    method: 'post',
-    contentType: 'application/json',
-    headers: { Authorization: 'Bearer ' + token },
-    payload: JSON.stringify({ to: to, messages: [{ type: 'text', text: text }] }),
-    muteHttpExceptions: true,
-  });
+  const requests = list
+    .filter((x) => x.to)
+    .map((x) => ({
+      url: 'https://api.line.me/v2/bot/message/push',
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + token },
+      payload: JSON.stringify({ to: x.to, messages: [{ type: 'text', text: x.text }] }),
+      muteHttpExceptions: true,
+    }));
+  if (!token || !requests.length) return;
+  try {
+    UrlFetchApp.fetchAll(requests);
+  } catch (err) {
+    console.error('推播失敗', err);
+  }
+}
+
+/** 同一則通知送給多人，每人只收一次 */
+function pushAll_(userIds, text) {
+  pushMany_([...new Set(userIds)].map((to) => ({ to: to, text: text })));
 }
 
 class AppError extends Error {

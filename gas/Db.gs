@@ -144,6 +144,14 @@ function commit_() {
   r.dirty = {};
 }
 
+/** 鎖裡讀到、加上這次寫入的內容就是最新的，存進快取，下一個人不用再讀試算表。只在還握著鎖時呼叫 */
+function keepLockedTables_() {
+  const r = request_();
+  Object.keys(r.tables).forEach((n) => {
+    if (r.versions[n] && NOT_CACHED.indexOf(n) < 0) r.fresh[tableKey_(n)] = JSON.stringify(r.tables[n].rows.map((o) => SCHEMA[n].map((h) => o[h])));
+  });
+}
+
 function touched_(name) {
   const r = request_();
   r.dirty[name] = true;
@@ -166,9 +174,8 @@ function table_(name) {
 
 function readSheet_(name) {
   const sh = ss_().getSheetByName(name);
-  const last = sh.getLastRow();
-  const values = last > 1 ? sh.getRange(2, 1, last - 1, SCHEMA[name].length).getValues() : [];
-  return values.map((line) => line.map((v) => (v === null || v === undefined ? '' : String(v))));
+  const lines = sh.getDataRange().getValues().slice(1); // 一次讀完，不另外查最後一列
+  return lines.map((line) => SCHEMA[name].map((_, i) => (line[i] === null || line[i] === undefined ? '' : String(line[i]))));
 }
 
 function loadTable_(name) {
@@ -184,28 +191,33 @@ function loadTable_(name) {
     header.forEach((h, j) => (o[h] = r[j]));
     return o;
   });
-  return {
+  const text = (v) => (v === null || v === undefined ? '' : String(v)); // 和重新讀取時一樣都是文字
+  const self = {
     rows: rows,
     append(obj) {
-      const o = Object.assign({ _row: appendRow_(name, obj) }, obj);
+      // 在鎖裡讀到的表就是最新的，可以直接算出下一列
+      const r = request_();
+      const o = { _row: appendRow_(name, obj, r.locked && r.tables[name] === self ? rows.length + 2 : 0) };
+      header.forEach((h) => (o[h] = text(obj[h])));
       rows.push(o);
       return o;
     },
     update(rowObj, changes) {
-      Object.assign(rowObj, changes);
-      const line = header.map((h) => (rowObj[h] === undefined ? '' : String(rowObj[h])));
+      Object.keys(changes).forEach((k) => (rowObj[k] = text(changes[k])));
+      const line = header.map((h) => text(rowObj[h]));
       ss_().getSheetByName(name).getRange(rowObj._row, 1, 1, header.length).setNumberFormat('@').setValues([line]);
       touched_(name);
       return rowObj;
     },
   };
+  return self;
 }
 
-/** 加在表的最後一列，回傳列號；不需要先讀整張表 */
-function appendRow_(name, obj) {
+/** 加在表的最後一列，回傳列號；不需要先讀整張表。已經知道列號時傳入 at */
+function appendRow_(name, obj, at) {
   const sh = ss_().getSheetByName(name);
   const line = SCHEMA[name].map((h) => (obj[h] === undefined ? '' : String(obj[h])));
-  const row = sh.getLastRow() + 1;
+  const row = at || sh.getLastRow() + 1;
   sh.getRange(row, 1, 1, line.length).setNumberFormat('@').setValues([line]);
   touched_(name);
   return row;
@@ -219,7 +231,10 @@ function withLock_(fn) {
   r.locked = true;
   r.tables = {}; // 取得鎖之後重新讀取，才看得到別人剛寫入的資料
   try {
-    return fn();
+    const out = fn();
+    commit_();
+    keepLockedTables_();
+    return out;
   } finally {
     try {
       commit_(); // 寫入完成後才放開鎖

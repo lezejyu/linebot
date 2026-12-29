@@ -6,11 +6,29 @@ import { api } from '@/lib/api'
 import { prepareReceipt, receiptUrl } from '@/lib/receipts'
 import type { Meeting } from '@/lib/types'
 
-/** 附件與定稿 PDF。檔案由後端代為讀取，按了才下載 */
-export function Attachments({ meeting, onChanged }: { meeting: Meeting; onChanged: () => Promise<void> }) {
+/** 下載過的檔案留在記憶體，再次開啟不用等 */
+const files = new Map<string, ReturnType<typeof download>>()
+const download = (id: string, attachmentId: string) => api('meetingFile', { id, attachmentId })
+
+function loadFile(id: string, attachmentId: string) {
+  const key = `${id} ${attachmentId}`
+  const job = files.get(key) ?? download(id, attachmentId)
+  files.set(key, job)
+  job.catch(() => files.delete(key))
+  return job
+}
+
+/** 附件與定稿 PDF。檔案由後端代為讀取；附件按了才下載，會議紀錄 PDF 開啟頁面時先下載好 */
+export function Attachments({ meeting }: { meeting: Meeting }) {
   const [opened, setOpened] = useState<{ id: string; mime: string; url: string } | null>(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!meeting.hasPdf) return
+    void import('@/lib/pdf').catch(() => {})
+    loadFile(meeting.id, 'pdf').catch(() => {})
+  }, [meeting.id, meeting.hasPdf])
 
   useEffect(() => () => void (opened && URL.revokeObjectURL(opened.url)), [opened])
 
@@ -27,7 +45,7 @@ export function Attachments({ meeting, onChanged }: { meeting: Meeting; onChange
 
   const open = (id: string) =>
     run(id, async () => {
-      const f = await api('meetingFile', { id: meeting.id, attachmentId: id })
+      const f = await loadFile(meeting.id, id)
       setOpened({ id, mime: f.mime, url: receiptUrl(f.mime, f.data) })
     })
 
@@ -37,7 +55,6 @@ export function Attachments({ meeting, onChanged }: { meeting: Meeting; onChange
     if (!file) return
     void run('add', async () => {
       await api('addAttachment', { id: meeting.id, name: file.name, file: await prepareReceipt(file) })
-      await onChanged()
     })
   }
 
@@ -45,16 +62,16 @@ export function Attachments({ meeting, onChanged }: { meeting: Meeting; onChange
     confirm(`確定移除「${name}」？`) &&
     void run(id, async () => {
       await api('removeAttachment', { id: meeting.id, attachmentId: id })
-      await onChanged()
     })
 
-  const files = [...(meeting.hasPdf ? [{ id: 'pdf', name: '會議紀錄 PDF', canRemove: false }] : []), ...meeting.attachments]
-  if (!files.length && !meeting.can.record) return null
+  const list = [...(meeting.hasPdf ? [{ id: 'pdf', name: '會議紀錄 PDF', canRemove: false }] : []), ...meeting.attachments]
+  if (!list.length && !meeting.can.record && !meeting.pdfPending) return null
 
   return (
-    <Section title={meeting.hasPdf ? '文件與附件' : '附件'}>
+    <Section title={meeting.hasPdf || meeting.pdfPending ? '文件與附件' : '附件'}>
       <div className="flex flex-col gap-3">
-        {files.map((f) => (
+        {meeting.pdfPending && <Notice>會議紀錄 PDF 產生中，約需 1 分鐘，完成後會出現在這裡。</Notice>}
+        {list.map((f) => (
           <div key={f.id} className="flex flex-col gap-2">
             <div className="flex items-center gap-1">
               <Button className="min-w-0 flex-1" aria-expanded={opened?.id === f.id} loading={busy === f.id} disabled={!!busy} onClick={() => (opened?.id === f.id ? setOpened(null) : open(f.id))}>

@@ -19,7 +19,7 @@ const KEY = 'lezejyu-mock-v4'
 
 type Store = { props: Record<string, string>; sheets: Record<string, string[][]>; files: Record<string, { name: string; mime: string; data: string }> }
 type User = { userId: string; lineName: string }
-type Gas = { ACTIONS: Record<string, (user: User, p: Record<string, unknown>) => unknown>; setup: () => void; beginRequest_: () => void; saveTableCache_: () => void }
+type Gas = { ACTIONS: Record<string, (user: User, p: Record<string, unknown>) => unknown>; setup: () => void; beginRequest_: () => void; saveTableCache_: () => void; buildPendingDocs: () => void }
 
 function load(): Store {
   try {
@@ -62,6 +62,7 @@ function fakeSheet(name: string) {
     getMaxColumns: () => 26,
     getLastRow: () => data.length,
     setFrozenRows() {},
+    getDataRange: () => ({ getValues: () => data.map((line) => [...line]) }),
     getRange: (row: number, col: number, rows = 1, cols = 1) => {
       const range = {
         setNumberFormat: () => range,
@@ -109,7 +110,24 @@ const FAKE_PDF = `%PDF-1.4
 endstream endobj
 trailer<</Root 1 0 R>>`
 
-const trigger = { timeBased: () => trigger, everyDays: () => trigger, atHour: () => trigger, inTimezone: () => trigger, create() {} }
+/** 會議文件在背景產生：模擬等 3 秒後執行 */
+const newTrigger = (name: string) => {
+  const trigger = {
+    timeBased: () => trigger,
+    everyDays: () => trigger,
+    atHour: () => trigger,
+    inTimezone: () => trigger,
+    after: () => trigger,
+    create() {
+      if (name !== 'buildPendingDocs') return
+      setTimeout(() => {
+        gas.buildPendingDocs()
+        save()
+      }, 3_000)
+    },
+  }
+  return trigger
+}
 const fakeImage = { getWidth: () => 900, getHeight: () => 600, setWidth: () => fakeImage, setHeight: () => fakeImage }
 const cache = new Map<string, string>()
 
@@ -121,7 +139,7 @@ const services = {
     ParagraphHeading: {},
     create: () => ({ getId: () => 'mock-doc', saveAndClose() {}, getBody: () => ({ appendParagraph: () => ({ setHeading() {} }), appendImage: () => fakeImage }) }),
   },
-  ScriptApp: { getProjectTriggers: () => [], newTrigger: () => trigger },
+  ScriptApp: { getProjectTriggers: () => [], newTrigger },
   CacheService: { getScriptCache: () => ({ get: (k: string) => cache.get(k) ?? null, getAll: (keys: string[]) => Object.fromEntries(keys.filter((k) => cache.has(k)).map((k) => [k, cache.get(k)])), put: (k: string, v: string) => cache.set(k, v), remove: (k: string) => cache.delete(k) }) },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
   Utilities: {
@@ -137,11 +155,14 @@ const services = {
     fetch(_: string, options: { payload: string }) {
       console.info('［模擬推播］', JSON.parse(options.payload))
     },
+    fetchAll(list: { payload: string }[]) {
+      list.forEach((o) => console.info('［模擬推播］', JSON.parse(o.payload)))
+    },
   },
   ContentService: {},
 }
 
-const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs, meetingsGs, lotteryGs, infoGs].join('\n')}\nreturn { ACTIONS, setup, beginRequest_, saveTableCache_ }`)(...Object.values(services)) as Gas
+const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs, meetingsGs, lotteryGs, infoGs].join('\n')}\nreturn { ACTIONS, setup, beginRequest_, saveTableCache_, buildPendingDocs }`)(...Object.values(services)) as Gas
 
 function seed() {
   Object.assign(store.props, { ADMIN_USER_IDS: 'U-dev-mock,U-dev-系統管理員', CHANNEL_ACCESS_TOKEN: 'mock' })

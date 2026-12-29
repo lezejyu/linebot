@@ -6,7 +6,7 @@ import { UNITS, type Meeting } from '@/lib/types'
 import { errorText } from '@/lib/useApi'
 
 /** 登記自己代理哪些戶；已經出席或被別人代理的戶不能選 */
-export function ProxyForm({ meeting, onSaved }: { meeting: Meeting; onSaved: () => void | Promise<void> }) {
+export function ProxyForm({ meeting, onSaved }: { meeting: Meeting; onSaved: () => void }) {
   const mine = meeting.me.unit
   const [units, setUnits] = useState(() => meeting.attendance.filter((a) => a.proxyBy === mine).map((a) => a.unit))
   const [busy, setBusy] = useState(false)
@@ -18,7 +18,7 @@ export function ProxyForm({ meeting, onSaved }: { meeting: Meeting; onSaved: () 
     setError('')
     try {
       await api('setProxies', { id: meeting.id, units })
-      await onSaved()
+      onSaved()
     } catch (err) {
       setError(errorText(err))
     }

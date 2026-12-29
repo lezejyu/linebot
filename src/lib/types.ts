@@ -122,6 +122,8 @@ export type Meeting = MeetingSummary & {
   /** 這場會議的機車格抽籤狀態，沒有抽籤是空字串 */
   lottery: '' | 'open' | 'closed'
   hasPdf: boolean
+  /** 剛定稿，文件還在背景產生 */
+  pdfPending: boolean
   people: Person[]
   me: { unit: string; checkedIn: boolean }
   can: { manage: boolean; record: boolean; decide: boolean; rebuild: boolean; void: boolean }

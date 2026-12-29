@@ -16,8 +16,8 @@ export class ApiError extends Error {
 
 /** 只讀取資料的動作；其他動作成功後，畫面上讀過的資料都要更新 */
 const READS: (keyof Api)[] = ['me', 'batch', 'inviteInfo', 'members', 'directory', 'adminHouseholds', 'adminPositions', 'financeHome', 'ledger', 'entryDetail', 'receipt', 'payoutInfo', 'feeStatus', 'meetings', 'meetingPeople', 'meeting', 'meetingQr', 'meetingFile', 'parking', 'info']
-let afterWrite = () => {}
-export const onWrite = (listener: () => void) => void (afterWrite = listener)
+let afterWrite: (result?: unknown) => void = () => {}
+export const onWrite = (listener: (result?: unknown) => void) => void (afterWrite = listener)
 
 type Payload<K extends keyof Api> = Parameters<Api[K]>[0]
 
@@ -27,11 +27,14 @@ type Payload<K extends keyof Api> = Parameters<Api[K]>[0]
  * - 用 text/plain 送 JSON，避免瀏覽器對 GAS 發出 CORS 預檢請求（GAS 不支援 OPTIONS）。
  */
 export async function api<K extends keyof Api>(action: K, ...args: Payload<K> extends undefined ? [] : [Payload<K>]): Promise<ReturnType<Api[K]>> {
+  if (READS.includes(action)) return send(action, ...args)
   try {
-    return await send(action, ...args)
-  } finally {
-    // 失敗時也更新：可能已經寫入但回應中斷，或畫面上的資料本來就過期了
-    if (!READS.includes(action)) afterWrite()
+    const result = await send(action, ...args)
+    afterWrite(result)
+    return result
+  } catch (err) {
+    afterWrite() // 失敗時也更新：可能已經寫入但回應中斷，或畫面上的資料本來就過期了
+    throw err
   }
 }
 
