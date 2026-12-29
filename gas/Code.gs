@@ -116,6 +116,10 @@ const ACTIONS = {
   cancelSwap: (user, p) => cancelSwap_(user, p),
   decideSwap: (user, p) => decideSwap_(user, p),
   setLot: (user, p) => setLot_(user, p),
+
+  // 社區資訊
+  info: (user) => info_(user),
+  saveInfo: (user, p) => saveInfo_(user, p),
 };
 
 /** 向 LINE 驗證 LIFF ID token */

@@ -90,14 +90,17 @@ function NothingToDo() {
   )
 }
 
-function QuickAction({ to, label, icon: Icon, soon }: { to: string; label: string; icon: LucideIcon; soon?: boolean }) {
+function QuickAction({ to, label, icon: Icon, soon, value }: { to: string; label: string; icon: LucideIcon; soon?: boolean; value?: string }) {
   return (
-    <Link to={to} className="flex min-h-24 flex-col justify-between rounded-xl border bg-card p-3.5 transition-transform active:scale-[0.98]">
+    <Link to={to} className="flex min-h-24 flex-col justify-between gap-2 rounded-xl border bg-card p-3.5 transition-transform active:scale-[0.98]">
       <span className="flex items-start justify-between">
         <Icon className="size-6 text-primary" strokeWidth={1.75} aria-hidden />
         {soon && <Badge>開發中</Badge>}
       </span>
-      <span className="font-medium">{label}</span>
+      <span className="font-medium">
+        {label}
+        {value && <span className="block truncate text-lg font-semibold text-primary tabular-nums">{value}</span>}
+      </span>
     </Link>
   )
 }
@@ -153,6 +156,12 @@ function MeetingTodos({ meetings }: { meetings: Meetings }) {
 
 const hasMeetingTodo = (m: Meetings) => m.offices.length > 0 || m.rows.some(needsAttention)
 
+/** 柵門密碼直接顯示在首頁；還沒填寫或讀取失敗時只顯示名稱，點進去看說明 */
+function GateCode() {
+  const { data } = useApi('info')
+  return <QuickAction to="/info/gate" label="柵門密碼" value={data?.gate.code} icon={DoorOpen} />
+}
+
 function ResidentHome({ me, home, meetings, parking }: HomeProps) {
   const unpaid = home?.periods.filter((p) => p.key <= home.currentPeriod && p.state === 'none') ?? []
   const inProgress = home?.mine.filter((e) => e.status === 'pending' || e.status === 'review' || e.status === 'paying') ?? []
@@ -180,7 +189,7 @@ function ResidentHome({ me, home, meetings, parking }: HomeProps) {
           <QuickAction to="/directory" label="住戶通訊錄" icon={ContactRound} />
           <QuickAction to="/finance/pay" label="繳款回報" icon={ReceiptText} soon={home?.open === false} />
           <QuickAction to="/finance/claim" label="請款申請" icon={HandCoins} soon={home?.open === false} />
-          <QuickAction to="/info" label="柵門密碼" icon={DoorOpen} soon />
+          <GateCode />
           <QuickAction to="/parking" label="我的車位" icon={Bike} />
         </div>
       </Section>
@@ -195,7 +204,7 @@ function ResidentHome({ me, home, meetings, parking }: HomeProps) {
 
       <Section title="更多">
         <div className="flex flex-col gap-3">
-          <LinkRow to="/info" title="社區資訊" desc="通訊錄、車位表、廠商窗口" icon={Building2} />
+          <LinkRow to="/info" title="社區資訊" desc="匯款帳戶、廠商窗口、委員聯絡" icon={Building2} />
           {me.isAdmin && !isCommittee(me) && (
             // 有職位的人從委員視角進入；沒有職位的系統管理員從這裡進入
             <>
@@ -247,6 +256,7 @@ function CommitteeHome({ me, home, meetings, parking }: HomeProps) {
           <LinkRow to="/finance" title="財務審核與撥款" desc="確認入帳、審核請款、撥款" icon={ReceiptText} />
           <LinkRow to="/finance/fees" title="各戶繳費狀況" desc="每期入帳情形、管理費金額" icon={ClipboardList} />
           <LinkRow to="/meetings" title="會議管理" desc="建立會議、紀錄定稿" icon={UsersRound} />
+          <LinkRow to="/info" title="社區資訊" desc="更新柵門密碼、廠商、匯款帳戶" icon={Building2} />
           <LinkRow to="/parking" title="抽籤管理" desc="開始與結束抽籤、核准交換" icon={Bike} />
         </div>
       </Section>

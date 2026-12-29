@@ -11,6 +11,7 @@ import Join from '@/pages/Join'
 import Household from '@/pages/Household'
 import Directory from '@/pages/Directory'
 import Info from '@/pages/Info'
+import InfoPage from '@/pages/info/InfoPage'
 import AdminHouseholds from '@/pages/AdminHouseholds'
 import AdminPositions from '@/pages/AdminPositions'
 import EntryPage from '@/pages/finance/EntryPage'
@@ -105,6 +106,7 @@ function Gate() {
           <Route path="/meetings/:id/qr" element={<QrPage />} />
           <Route path="/meetings/:id/checkin/:token" element={<CheckIn />} />
           <Route path="/info" element={<Info />} />
+          <Route path="/info/:section" element={<InfoPage />} />
           <Route path="*" element={<ComingSoon title="找不到這個頁面" message="請從首頁重新選擇功能。" />} />
         </Routes>
       </PageTransition>

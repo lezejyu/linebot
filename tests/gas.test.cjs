@@ -35,7 +35,7 @@ const ctx = {
   ContentService:{ createTextOutput:t=>({ setMimeType(){ return t } }), MimeType:{JSON:'j'} },
 };
 vm.createContext(ctx);
-const src = ['Code.gs','Db.gs','Households.gs','Finance.gs','Meetings.gs','Lottery.gs'].map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
+const src = ['Code.gs','Db.gs','Households.gs','Finance.gs','Meetings.gs','Lottery.gs','Info.gs'].map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
 vm.runInContext(src + '\n;globalThis.__A = ACTIONS; globalThis.__setup = setup; globalThis.__daily = dailyJob; globalThis.__pick = pickLot_; globalThis.__AppError = AppError;', ctx);
 const A = ctx.__A;
 store.ADMIN_USER_IDS = 'Uadmin';
@@ -336,4 +336,32 @@ call('Uadmin','adminVoidMeeting',{id:g9,reason:'測試會議'});
 assert(!call('Ures','meetings').rows.some(m=>m.id===g9) && call('Ures','parking',{}).open===null, '清除測試會議時一併作廢抽籤');
 const freq = Array(12).fill(0); for(let i=0;i<24000;i++) freq[ctx.__pick({})-1]++;
 assert(Math.max(...freq)<2300 && Math.min(...freq)>1700, '每支籤機率相同（'+Math.min(...freq)+'–'+Math.max(...freq)+'／24000）');
+}
+/* ---------- 社區資訊 ---------- */
+{
+[['主任委員','Uchair'],['財務委員','Ufin'],['監察委員','Usup']].forEach(([position,userId])=>call('Uadmin','adminSetPosition',{position,userId}));
+const save = (u, section, value) => call(u,'saveInfo',{section,value});
+let inf = call('Ures','info');
+assert(call('Ustranger','info').ERR==='not_registered' && call('Ustranger','saveInfo',{section:'gate',value:{code:'1'}}).ERR==='not_registered', '沒登記看不到也不能改社區資訊');
+assert(inf.gate.code==='' && inf.vendors.length===0 && inf.areas['5-3']==='30.45' && !inf.can.edit && !inf.can.bank, '預設內容');
+assert(inf.officers.length===3 && inf.officers[1].name==='財委' && inf.officers[1].unit==='5-1', '委員聯絡資訊來自目前職位');
+assert(save('Ures','gate',{code:'0000'}).ERR==='forbidden', '一般住戶不能改');
+save('Usup','gate',{code:'*0000#',note:'側門'});
+assert(call('Ures','info').gate.code==='*0000#', '委員更新柵門密碼，住戶看得到');
+assert(!sheets.audit.data.some(r=>r.join().includes('*0000#')), '柵門密碼不寫進稽核紀錄');
+const bank = {bankName:'測試銀行',bankCode:'000',account:'0000-0000-0000',accountName:'測試戶名'};
+assert(save('Usup','bank',bank).ERR==='forbidden', '監委不能改匯款帳戶');
+assert(save('Ufin','bank',{...bank,account:'12'}).ERR==='bad_request', '帳號格式要正確');
+save('Ufin','bank',bank);
+assert(call('Ures','info').bank.account==='000000000000' && call('Ufin','info').can.bank && !call('Usup','info').can.bank, '財委更新匯款帳戶，保留開頭的 0');
+const v1 = {type:'水電',name:'測試水電',phone:'02-0000-0000#12'};
+assert(save('Usup','vendors',[{...v1,type:'x'}]).ERR==='bad_request' && save('Usup','vendors',[{...v1,phone:'javascript:1'}]).ERR==='bad_request', '廠商類別與電話檢查');
+save('Usup','vendors',[v1]); assert(call('Ures','info').vendors[0].name==='測試水電', '更新廠商');
+assert(save('Usup','lock',{text:'a',url:'http://x.com'}).ERR==='bad_request' && save('Usup','lock',{text:'a',url:'javascript:alert(1)'}).ERR==='bad_request', '連結只收 https');
+save('Usup','lock',{text:'步驟一\n步驟二',url:'https://example.com/a'}); assert(call('Ures','info').lock.text.includes('\n'), '電子鎖說明');
+assert(save('Usup','cars',{'2-1':'5','2-2':'5'}).ERR==='bad_request', '汽車車位不能重複');
+save('Usup','cars',{'2-1':'5'}); assert(call('Ures','info').cars['2-1']==='5' && call('Ures','info').cars['2-2']==='', '汽車車位可以先填一部分');
+assert(save('Usup','areas',{...inf.areas,'2-1':'abc'}).ERR==='bad_request', '坪數要是數字');
+save('Usup','areas',{...inf.areas,'2-1':'40.5'}); assert(call('Ures','info').areas['2-1']==='40.5', '更新坪數');
+assert(save('Usup','seq_RM2027','1').ERR==='bad_request' && save('Usup','constructor',{}).ERR==='bad_request', '不能寫入其他設定');
 }

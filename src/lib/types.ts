@@ -138,6 +138,20 @@ export type Parking = {
   swaps: { id: string; from: string; to: string; fromLot: number; toLot: number; status: 'asked' | 'agreed'; can: { respond: boolean; cancel: boolean; decide: boolean } }[]
   can: { start: string; manage: boolean; enter: boolean; void: boolean }
 }
+export type Vendor = { type: string; name: string; contact: string; phone: string; note: string }
+/** 委員可以更新的社區資訊；areas、cars 以戶別為 key */
+export type InfoSections = {
+  gate: { code: string; note: string }
+  vendors: Vendor[]
+  bank: { bankName: string; bankCode: string; account: string; accountName: string; note: string }
+  areas: Record<string, string>
+  lock: { text: string; url: string }
+  cars: Record<string, string>
+}
+export type Info = InfoSections & {
+  officers: { position: Position; name: string; unit: string; phone: string }[]
+  can: { edit: boolean; bank: boolean }
+}
 type MeetingId = { id: string }
 
 export const UNITS = ['2', '3', '4', '5'].flatMap((f) => ['1', '2', '3'].map((n) => `${f}-${n}`))
@@ -203,6 +217,8 @@ export type Api = {
   rebuildMeetingDoc: (p: MeetingId) => MeetingId
   acceptPosition: (p: MeetingId & { position: Position }) => Me
   adminVoidMeeting: (p: MeetingId & { reason: string }) => MeetingId
+  info: () => Info
+  saveInfo: (p: { section: keyof InfoSections; value: InfoSections[keyof InfoSections] }) => { section: string }
   parking: (p: { id: string }) => Parking
   startLottery: (p: { meetingId: string; year: string }) => { id: string }
   drawLot: (p: { id: string; unit: string }) => { unit: string; lot: number; already: boolean }
