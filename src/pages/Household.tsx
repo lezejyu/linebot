@@ -4,15 +4,19 @@ import { Copy, Crown, MoreHorizontal, Phone, Send, UserPlus } from 'lucide-react
 import { api, ApiError } from '@/lib/api'
 import { liffLink } from '@/lib/liff'
 import { useMe } from '@/lib/session'
-import { RELATION_LABEL, type Invite, type MemberView } from '@/lib/types'
+import { RELATION_LABEL, type Invite, type MembersResult, type MemberView } from '@/lib/types'
+import { store } from '@/lib/cache'
+import { useApi } from '@/lib/useApi'
 import { Badge, Button, Card, Field, Notice, Page } from '@/components/ui'
 import { Sheet } from '@/components/ui/sheet'
 
 /** 我的住戶：成員列表、邀請成員、戶長管理、編輯自己的資料 */
 export default function Household() {
   const { me, setMe, refresh } = useMe()
-  const [members, setMembers] = useState<MemberView[] | null>(null)
-  const [error, setError] = useState('')
+  const { data, error: loadError, reload } = useApi('members')
+  const members = data?.members ?? null
+  const [actionError, setError] = useState('')
+  const error = actionError || loadError
   const [invite, setInvite] = useState<Invite | null>(null)
   const [inviting, setInviting] = useState(false)
   const [menuFor, setMenuFor] = useState<MemberView | null>(null)
@@ -21,17 +25,10 @@ export default function Household() {
   const unit = me.member!.unit
   const isHead = me.member!.isHead
 
-  useEffect(() => {
-    api('members')
-      .then((r) => setMembers(r.members))
-      .catch((err) => setError(err instanceof ApiError ? err.message : '讀取失敗'))
-  }, [])
-
-  async function act(fn: () => Promise<{ members: MemberView[] }>, after?: () => Promise<void>) {
+  async function act(fn: () => Promise<MembersResult>, after?: () => Promise<void>) {
     setError('')
     try {
-      const r = await fn()
-      setMembers(r.members)
+      store('members', undefined, await fn())
       setMenuFor(null)
       if (after) await after()
     } catch (err) {
@@ -144,7 +141,7 @@ export default function Household() {
           onSaved={(next) => {
             setMe(next)
             setEditing(false)
-            void api('members').then((r) => setMembers(r.members))
+            void reload()
           }}
         />
       </Sheet>

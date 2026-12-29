@@ -529,6 +529,7 @@ function notify_(userIds, title, id, item, amount) {
 
 /** 每天早上由觸發器執行。兩種提醒互不影響 */
 function dailyJob() {
+  beginRequest_();
   [feeReminders_, meetingReminders_].forEach((job) => {
     try {
       job();

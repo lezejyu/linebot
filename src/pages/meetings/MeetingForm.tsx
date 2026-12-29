@@ -18,7 +18,7 @@ export function NewMeeting() {
 
 export function EditMeeting() {
   const { id = '' } = useParams()
-  const { data, error } = useApi('meeting', { id })
+  const { data, error } = useApi('meeting', { id }, { fresh: true })
   return (
     <Page title="修改會議" subtitle={data?.title}>
       {!data ? error ? <Notice tone="error">{error}</Notice> : <Loading /> : data.can.manage ? <Form people={data.people} meeting={data} /> : <Notice>這場會議已經不能修改。</Notice>}

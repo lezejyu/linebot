@@ -19,7 +19,7 @@ const KEY = 'lezejyu-mock-v4'
 
 type Store = { props: Record<string, string>; sheets: Record<string, string[][]>; files: Record<string, { name: string; mime: string; data: string }> }
 type User = { userId: string; lineName: string }
-type Gas = { ACTIONS: Record<string, (user: User, p: Record<string, unknown>) => unknown>; setup: () => void }
+type Gas = { ACTIONS: Record<string, (user: User, p: Record<string, unknown>) => unknown>; setup: () => void; beginRequest_: () => void; saveTableCache_: () => void }
 
 function load(): Store {
   try {
@@ -100,20 +100,29 @@ const fakeFolder = () => ({
   },
 })
 
+const FAKE_PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R>>endobj
+4 0 obj<</Length 32>>stream
+0.1 0.4 0.3 rg 60 700 475 60 re f
+endstream endobj
+trailer<</Root 1 0 R>>`
+
 const trigger = { timeBased: () => trigger, everyDays: () => trigger, atHour: () => trigger, inTimezone: () => trigger, create() {} }
 const fakeImage = { getWidth: () => 900, getHeight: () => 600, setWidth: () => fakeImage, setHeight: () => fakeImage }
 const cache = new Map<string, string>()
 
 const services = {
-  PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => store.props[k] ?? null, setProperty: (k: string, v: string) => (store.props[k] = v) }) },
-  SpreadsheetApp: { create: () => spreadsheet, openById: () => spreadsheet },
-  DriveApp: { createFolder: fakeFolder, getFolderById: fakeFolder, getFileById: (id: string) => ({ getBlob: () => ({ getBytes: () => store.files[id].data }), moveTo() {}, getAs: () => ({ setName: (name: string) => ({ name, mime: 'application/pdf', data: btoa('%PDF-1.4') }) }) }) },
+  PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ ...store.props }), setProperty: (k: string, v: string) => (store.props[k] = v) }) },
+  SpreadsheetApp: { create: () => spreadsheet, openById: () => spreadsheet, flush() {} },
+  DriveApp: { createFolder: fakeFolder, getFolderById: fakeFolder, getFileById: (id: string) => ({ getBlob: () => ({ getBytes: () => store.files[id].data }), moveTo() {}, getAs: () => ({ setName: (name: string) => ({ name, mime: 'application/pdf', data: btoa(FAKE_PDF) }) }) }) },
   DocumentApp: {
     ParagraphHeading: {},
     create: () => ({ getId: () => 'mock-doc', saveAndClose() {}, getBody: () => ({ appendParagraph: () => ({ setHeading() {} }), appendImage: () => fakeImage }) }),
   },
   ScriptApp: { getProjectTriggers: () => [], newTrigger: () => trigger },
-  CacheService: { getScriptCache: () => ({ get: (k: string) => cache.get(k) ?? null, put: (k: string, v: string) => cache.set(k, v), remove: (k: string) => cache.delete(k) }) },
+  CacheService: { getScriptCache: () => ({ get: (k: string) => cache.get(k) ?? null, getAll: (keys: string[]) => Object.fromEntries(keys.filter((k) => cache.has(k)).map((k) => [k, cache.get(k)])), put: (k: string, v: string) => cache.set(k, v), remove: (k: string) => cache.delete(k) }) },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
   Utilities: {
     DigestAlgorithm: { SHA_256: '' },
@@ -132,7 +141,7 @@ const services = {
   ContentService: {},
 }
 
-const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs, meetingsGs, lotteryGs, infoGs].join('\n')}\nreturn { ACTIONS, setup }`)(...Object.values(services)) as Gas
+const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs, meetingsGs, lotteryGs, infoGs].join('\n')}\nreturn { ACTIONS, setup, beginRequest_, saveTableCache_ }`)(...Object.values(services)) as Gas
 
 function seed() {
   Object.assign(store.props, { ADMIN_USER_IDS: 'U-dev-mock,U-dev-系統管理員', CHANNEL_ACCESS_TOKEN: 'mock' })
@@ -161,8 +170,14 @@ export async function mockCall(userId: string, lineName: string, action: string,
   await new Promise((r) => setTimeout(r, 350)) // 模擬網路延遲，方便看載入狀態
   const handler = gas.ACTIONS[action]
   if (!handler) throw Object.assign(new Error('未知的動作'), { code: 'unknown_action' })
-  const result = handler({ userId, lineName }, p)
-  save()
+  gas.beginRequest_()
+  let result: unknown
+  try {
+    result = handler({ userId, lineName }, p)
+  } finally {
+    gas.saveTableCache_()
+    save()
+  }
   // 與正式環境一樣經過 JSON，避免畫面拿到共用的物件
   return JSON.parse(JSON.stringify(result))
 }

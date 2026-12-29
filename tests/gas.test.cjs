@@ -21,9 +21,9 @@ const folder = () => ({ getId:()=>'FOLDER', createFolder:()=>folder(), createFil
 const trigger = { timeBased(){return this}, everyDays(){return this}, atHour(){return this}, inTimezone(){return this}, create(){ triggers.push({ getHandlerFunction:()=>'dailyJob' }) } };
 const ctx = {
   console, Date: FakeDate, isNaN, JSON, Math, Set, Error, String, Number, Array, Object,
-  PropertiesService:{ getScriptProperties:()=>({ getProperty:k=>store[k]??null, setProperty:(k,v)=>{store[k]=v} }) },
-  SpreadsheetApp:{ create:()=>ss, openById:()=>ss },
-  CacheService:{ getScriptCache:()=>({ get:k=>cache[k]??null, put:(k,v)=>{cache[k]=v}, remove:k=>{delete cache[k]} }) },
+  PropertiesService:{ getScriptProperties:()=>({ getProperties:()=>({...store}), setProperty:(k,v)=>{store[k]=v} }) },
+  SpreadsheetApp:{ create:()=>ss, openById:()=>ss, flush:()=>{} },
+  CacheService:{ getScriptCache:()=>({ get:k=>cache[k]??null, getAll:ks=>Object.fromEntries(ks.filter(k=>k in cache).map(k=>[k,cache[k]])), put:(k,v)=>{ if(v.length>1e5) throw new Error('太大'); cache[k]=v }, remove:k=>{delete cache[k]} }) },
   LockService:{ getScriptLock:()=>({ tryLock:()=>true, releaseLock(){} }) },
   DriveApp:{ createFolder:folder, getFolderById:folder, getFileById:id=>({ getBlob:()=>files[id], moveTo(){}, getAs:()=>({ setName(name){ return { name, getBytes:()=>[...Buffer.from('PDF')] } } }) }) },
   DocumentApp:{ ParagraphHeading:{TITLE:'t',HEADING1:'1',HEADING2:'2'}, create:()=>{ const lines=[]; const id=put({}); docs.push(lines); const img={ getWidth:()=>900, getHeight:()=>600, setWidth(){return img}, setHeight(){return img} };
@@ -36,11 +36,11 @@ const ctx = {
 };
 vm.createContext(ctx);
 const src = ['Code.gs','Db.gs','Households.gs','Finance.gs','Meetings.gs','Lottery.gs','Info.gs'].map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
-vm.runInContext(src + '\n;globalThis.__A = ACTIONS; globalThis.__setup = setup; globalThis.__daily = dailyJob; globalThis.__pick = pickLot_; globalThis.__AppError = AppError;', ctx);
+vm.runInContext(src + '\n;globalThis.__A = ACTIONS; globalThis.__setup = setup; globalThis.__begin = beginRequest_; globalThis.__save = saveTableCache_; globalThis.__post = doPost; globalThis.__daily = dailyJob; globalThis.__pick = pickLot_; globalThis.__AppError = AppError;', ctx);
 const A = ctx.__A;
 store.ADMIN_USER_IDS = 'Uadmin';
 ctx.__setup();
-const call = (uid, action, p={}) => { try { return A[action]({userId:uid, lineName:'x'}, p) } catch(e){ return { ERR: e.code||e.message } } };
+const call = (uid, action, p={}) => { ctx.__begin(); try { return A[action]({userId:uid, lineName:'x'}, p) } catch(e){ return { ERR: e.code||e.message } } finally { ctx.__save() } };
 const assert = (c, m) => { if(!c) { console.error('FAIL', m); process.exitCode=1 } else console.log('ok ', m) };
 
 assert(call('Uowner','me').member===null, '未登記時 member 為 null');
@@ -365,4 +365,31 @@ assert(Object.keys(cars).length===12 && new Set(Object.values(cars)).size===12 &
 assert(save('Usup','areas',{...inf.areas,'2-1':'abc'}).ERR==='bad_request', '坪數要是數字');
 save('Usup','areas',{...inf.areas,'2-1':'40.5'}); assert(call('Ures','info').areas['2-1']==='40.5', '更新坪數');
 assert(save('Usup','seq_RM2027','1').ERR==='bad_request' && save('Usup','constructor',{}).ERR==='bad_request', '不能寫入其他設定');
+}
+/* ---------- 讀取加速 ---------- */
+{
+let verified = 0, reads = 0, exp = Math.floor(ctx.Date.now()/1000)+600;
+ctx.UrlFetchApp.fetch = url => { if(/verify$/.test(url)) verified++; return { getResponseCode:()=>200, getContentText:()=>JSON.stringify({sub:'Ures',name:'住戶',exp}) } };
+const post = (action, payload, idToken='tok1') => JSON.parse(ctx.__post({postData:{contents:JSON.stringify({action,payload,idToken})}}));
+assert(post('me').data.userId==='Ures' && post('me').ok && verified===1, '同一個 token 只向 LINE 驗證一次');
+post('me',{},'tok2'); assert(verified===2, '不同 token 要重新驗證');
+assert(!Object.keys(cache).some(k=>k.includes('tok1')), '快取的 key 不含 token 原文');
+const now = ctx.Date.now(); clock = now + 601e3; post('me'); assert(verified===3, 'token 到期後不再使用快取'); clock = now;
+exp = Math.floor(now/1000)+600;
+for (const n of Object.keys(sheets)) { const get = sheets[n].getRange; sheets[n].getRange = (...a) => { const r = get(...a), v = r.getValues; r.getValues = () => { reads++; return v.call(r) }; return r } }
+const b = post('batch',{calls:[{action:'me'},{action:'meetings'},{action:'info'},{action:'adminHouseholds'}]});
+assert(b.data[0].data.userId==='Ures' && b.data[2].data.areas && b.data[3].code==='forbidden', 'batch 一次讀多項，權限各自檢查');
+reads = 0; post('batch',{calls:[{action:'me'},{action:'meetings'},{action:'info'}]}); assert(reads===0, '沒有新資料時不必再讀試算表');
+assert(post('batch',{calls:[{action:'updateProfile',payload:{name:'駭'}}]}).code==='bad_request' && post('batch',{calls:[{action:'batch',payload:{calls:[]}}]}).code==='bad_request', 'batch 不接受寫入動作');
+post('updateProfile',{name:'新名字',phone:'0911222333'});
+assert(post('me').data.member.name==='新名字', '寫入後立刻讀到新資料');
+// 讀取途中有人寫入：讀到的舊內容不能蓋掉新的
+ctx.__begin(); Object.keys(cache).filter(k=>k.startsWith('table_')).forEach(k=>delete cache[k]);
+const slow = A.me({userId:'Ures',lineName:''}); const pending = vm.runInContext('request', ctx);
+post('updateProfile',{name:'更新的名字',phone:'0911222333'});
+vm.runInContext('(r)=>{ request = r }', ctx)(pending); ctx.__save();
+assert(slow.member.name==='新名字' && post('me').data.member.name==='更新的名字', '同時讀寫時不會留下舊快取');
+// 寫入的判斷直接讀試算表，不看快取
+const row = sheets.members.data.find(r=>r[0]==='Ures' && !r[6]); row[6] = 'x';
+assert(post('updateProfile',{name:'甲',phone:'0911222333'}).ok===false, '寫入前以試算表的內容為準'); row[6] = '';
 }

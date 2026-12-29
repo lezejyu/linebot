@@ -70,55 +70,168 @@ function setup() {
   console.log('完成。資料試算表：' + ss.getUrl());
 }
 
-function ss_() {
-  const id = props.getProperty('SHEET_ID');
-  if (!id) throw new Error('尚未執行 setup()');
-  return SpreadsheetApp.openById(id);
+/* ---------- 讀取加速 ----------
+ * 同一次請求裡，試算表只開一次、每張表只讀一次（tables）。
+ * 跨請求用 CacheService 保存整張表，key 帶版本號；寫入後換版本，舊快取就不會再被讀到。
+ * 在 withLock_() 裡一律直接讀試算表，寫入的判斷不依賴快取。
+ * 手動改試算表時，最多 TABLE_CACHE_SECONDS 秒後畫面才會更新。
+ */
+const TABLE_CACHE_SECONDS = 600;
+const NOT_CACHED = ['audit'];
+let request = null;
+
+function beginRequest_() {
+  props.all = null;
+  request = { ss: null, tables: {}, cached: null, versions: {}, fresh: {}, dirty: {}, locked: false };
 }
 
-/** 讀取整張表，回傳列物件；每列帶 _row（試算表列號）供更新用 */
+function request_() {
+  if (!request) beginRequest_();
+  return request;
+}
+
+/** 第一次讀表時，把所有表的快取一次取回 */
+function cachedValues_(name) {
+  const r = request_();
+  if (r.locked || NOT_CACHED.indexOf(name) >= 0) return null;
+  if (!r.cached) {
+    const cache = CacheService.getScriptCache();
+    const names = Object.keys(SCHEMA).filter((n) => NOT_CACHED.indexOf(n) < 0);
+    const versions = cache.getAll(names.map((n) => 'ver_' + n));
+    names.forEach((n) => (r.versions[n] = versions['ver_' + n] || ''));
+    const known = names.filter((n) => r.versions[n]);
+    r.cached = known.length ? cache.getAll(known.map((n) => tableKey_(n))) : {};
+  }
+  if (!r.versions[name]) {
+    // 版本號要在讀試算表之前寫入，這段期間若有人寫入資料，會換成別的版本
+    r.versions[name] = Utilities.getUuid();
+    CacheService.getScriptCache().put('ver_' + name, r.versions[name], 21600);
+    return null;
+  }
+  const hit = r.cached[tableKey_(name)];
+  return hit ? JSON.parse(hit) : null;
+}
+
+function tableKey_(name) {
+  return 'table_' + name + '_' + request_().versions[name];
+}
+
+/** 請求結束時，把這次從試算表讀到的內容存進快取 */
+function saveTableCache_() {
+  const fresh = request_().fresh;
+  const cache = CacheService.getScriptCache();
+  Object.keys(fresh).forEach((key) => {
+    try {
+      cache.put(key, fresh[key], TABLE_CACHE_SECONDS);
+    } catch (err) {
+      console.warn('快取失敗，下次直接讀試算表', key, err); // 例如超過單筆 100 KB 上限
+    }
+  });
+  request_().fresh = {};
+}
+
+/** 寫入試算表後呼叫：先確定寫入完成，再讓舊快取失效 */
+function commit_() {
+  const r = request_();
+  const names = Object.keys(r.dirty);
+  if (!names.length) return;
+  SpreadsheetApp.flush();
+  const cache = CacheService.getScriptCache();
+  names.forEach((n) => {
+    r.versions[n] = Utilities.getUuid();
+    cache.put('ver_' + n, r.versions[n], 21600);
+  });
+  r.dirty = {};
+}
+
+function touched_(name) {
+  const r = request_();
+  r.dirty[name] = true;
+  if (!r.locked) commit_();
+}
+
+function ss_() {
+  const r = request_();
+  if (r.ss) return r.ss;
+  const id = props.getProperty('SHEET_ID');
+  if (!id) throw new Error('尚未執行 setup()');
+  return (r.ss = SpreadsheetApp.openById(id));
+}
+
+/** 讀取整張表，回傳列物件；每列帶 _row（試算表列號）供更新用。同一次請求重複呼叫會拿到同一份 */
 function table_(name) {
+  const r = request_();
+  return r.tables[name] || (r.tables[name] = loadTable_(name));
+}
+
+function readSheet_(name) {
   const sh = ss_().getSheetByName(name);
-  const header = SCHEMA[name];
   const last = sh.getLastRow();
-  const values = last > 1 ? sh.getRange(2, 1, last - 1, header.length).getValues() : [];
+  const values = last > 1 ? sh.getRange(2, 1, last - 1, SCHEMA[name].length).getValues() : [];
+  return values.map((line) => line.map((v) => (v === null || v === undefined ? '' : String(v))));
+}
+
+function loadTable_(name) {
+  const header = SCHEMA[name];
+  let values = cachedValues_(name);
+  if (!values) {
+    values = readSheet_(name);
+    const r = request_();
+    if (!r.locked && r.versions[name]) r.fresh[tableKey_(name)] = JSON.stringify(values);
+  }
   const rows = values.map((r, i) => {
     const o = { _row: i + 2 };
-    header.forEach((h, j) => (o[h] = r[j] === null || r[j] === undefined ? '' : String(r[j])));
+    header.forEach((h, j) => (o[h] = r[j]));
     return o;
   });
   return {
     rows: rows,
     append(obj) {
-      const line = header.map((h) => (obj[h] === undefined ? '' : String(obj[h])));
-      const row = sh.getLastRow() + 1;
-      sh.getRange(row, 1, 1, header.length).setNumberFormat('@').setValues([line]);
-      const o = Object.assign({ _row: row }, obj);
+      const o = Object.assign({ _row: appendRow_(name, obj) }, obj);
       rows.push(o);
       return o;
     },
     update(rowObj, changes) {
       Object.assign(rowObj, changes);
       const line = header.map((h) => (rowObj[h] === undefined ? '' : String(rowObj[h])));
-      sh.getRange(rowObj._row, 1, 1, header.length).setNumberFormat('@').setValues([line]);
+      ss_().getSheetByName(name).getRange(rowObj._row, 1, 1, header.length).setNumberFormat('@').setValues([line]);
+      touched_(name);
       return rowObj;
     },
   };
+}
+
+/** 加在表的最後一列，回傳列號；不需要先讀整張表 */
+function appendRow_(name, obj) {
+  const sh = ss_().getSheetByName(name);
+  const line = SCHEMA[name].map((h) => (obj[h] === undefined ? '' : String(obj[h])));
+  const row = sh.getLastRow() + 1;
+  sh.getRange(row, 1, 1, line.length).setNumberFormat('@').setValues([line]);
+  touched_(name);
+  return row;
 }
 
 /** 寫入資料時一律包在鎖裡，避免兩個人同時操作造成重複或覆蓋 */
 function withLock_(fn) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) throw new AppError('busy', '系統忙碌中，請稍後再試');
+  const r = request_();
+  r.locked = true;
+  r.tables = {}; // 取得鎖之後重新讀取，才看得到別人剛寫入的資料
   try {
     return fn();
   } finally {
-    lock.releaseLock();
+    try {
+      commit_(); // 寫入完成後才放開鎖
+    } finally {
+      r.locked = false;
+      lock.releaseLock();
+    }
   }
 }
 
 function audit_(actor, action, target, detail) {
-  table_('audit').append({ ts: now_(), actor: actor, action: action, target: target || '', detail: detail ? JSON.stringify(detail) : '' });
+  appendRow_('audit', { ts: now_(), actor: actor, action: action, target: target || '', detail: detail ? JSON.stringify(detail) : '' });
 }
 
 function now_() {

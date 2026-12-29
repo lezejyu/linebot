@@ -14,7 +14,16 @@ export default function InfoPage() {
   const { section } = useParams()
   const { data, error, reload } = useApi('info')
   const [editing, setEditing] = useState(false)
+  const [opening, setOpening] = useState(false)
   if (!isInfoKey(section)) return <Navigate to="/info" replace />
+
+  /** 先讀到最新內容再開表單，避免用舊內容蓋掉別人剛更新的 */
+  async function edit() {
+    setOpening(true)
+    await reload()
+    setOpening(false)
+    setEditing(true)
+  }
 
   const canEdit = !!data && isEditable(section) && (section === 'bank' ? data.can.bank : data.can.edit)
   return (
@@ -35,7 +44,7 @@ export default function InfoPage() {
         ) : (
           <div className="flex flex-col gap-6">
             {isEmpty(data, section) ? <Notice>{canEdit ? '還沒有內容，請按下方按鈕填寫。' : '管委會還沒有填寫這一項。'}</Notice> : <View section={section} info={data} />}
-            {canEdit && <Button onClick={() => setEditing(true)}>更新{INFO_TITLE[section]}</Button>}
+            {canEdit && <Button loading={opening} onClick={edit}>更新{INFO_TITLE[section]}</Button>}
             {section === 'bank' && data.can.edit && !data.can.bank && <p className="text-sm text-muted-foreground">匯款帳戶只有主委和財委可以更新。</p>}
           </div>
         ))}

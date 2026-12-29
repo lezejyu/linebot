@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
-import { Copy, FileText } from 'lucide-react'
+import { Copy } from 'lucide-react'
+import { PdfView } from '@/components/PdfView'
 import { Badge, Button, Card, Field, Loading, Notice, Page } from '@/components/ui'
 import { Sheet } from '@/components/ui/sheet'
 import { api } from '@/lib/api'
@@ -156,9 +157,7 @@ function Receipts({ entry }: { entry: EntryDetail }) {
         urls[i] && f.mime !== 'application/pdf' ? (
           <img key={f.name} src={urls[i]} alt={`收據 ${i + 1}`} className="w-full rounded-xl border" />
         ) : urls[i] ? (
-          <a key={f.name} href={urls[i]} target="_blank" rel="noreferrer" className="flex h-11 items-center justify-center gap-2 rounded-lg border text-sm font-medium text-primary">
-            <FileText className="size-4" aria-hidden /> 開啟 PDF
-          </a>
+          <PdfView key={f.name} url={urls[i]} name={`收據 ${i + 1}`} />
         ) : (
           <Button key={f.name} loading={loading === i} disabled={loading >= 0} onClick={() => open(i)}>
             查看收據 {i + 1}

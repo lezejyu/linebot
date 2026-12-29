@@ -167,6 +167,8 @@ export type IssuedCode = { unit: string; code: string }
 /** 前端呼叫的所有 API；名稱與參數對應 gas/Code.gs 的 ACTIONS */
 export type Api = {
   me: () => Me
+  /** 一次讀取多項，只接受讀取的動作 */
+  batch: (p: { calls: { action: string; payload?: unknown }[] }) => ({ ok: true; data: unknown } | { ok: false; code: string; message: string })[]
   register: (p: { code: string; name: string; phone: string }) => Me
   inviteInfo: (p: { token: string }) => InviteInfo
   createInvite: () => Invite

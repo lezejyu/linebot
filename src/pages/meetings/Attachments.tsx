@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react'
-import { FileText, ImagePlus, X } from 'lucide-react'
+import { ImagePlus, X } from 'lucide-react'
+import { PdfView } from '@/components/PdfView'
 import { Button, Notice, Section } from '@/components/ui'
 import { api } from '@/lib/api'
 import { prepareReceipt, receiptUrl } from '@/lib/receipts'
@@ -56,22 +57,18 @@ export function Attachments({ meeting, onChanged }: { meeting: Meeting; onChange
         {files.map((f) => (
           <div key={f.id} className="flex flex-col gap-2">
             <div className="flex items-center gap-1">
-              {opened?.id === f.id && opened.mime === 'application/pdf' ? (
-                <a href={opened.url} target="_blank" rel="noreferrer" className="flex h-11 flex-1 items-center justify-center gap-2 rounded-lg border text-sm font-medium text-primary">
-                  <FileText className="size-4" aria-hidden /> 開啟 {f.name}
-                </a>
-              ) : (
-                <Button className="min-w-0 flex-1" loading={busy === f.id} disabled={!!busy} onClick={() => open(f.id)}>
-                  <span className="truncate">查看 {f.name}</span>
-                </Button>
-              )}
+              <Button className="min-w-0 flex-1" aria-expanded={opened?.id === f.id} loading={busy === f.id} disabled={!!busy} onClick={() => (opened?.id === f.id ? setOpened(null) : open(f.id))}>
+                <span className="truncate">
+                  {opened?.id === f.id ? '收起' : '查看'} {f.name}
+                </span>
+              </Button>
               {f.canRemove && (
                 <button aria-label={`移除 ${f.name}`} disabled={!!busy} onClick={() => remove(f.id, f.name)} className="grid size-11 place-items-center text-muted-foreground">
                   <X className="size-5" />
                 </button>
               )}
             </div>
-            {opened?.id === f.id && opened.mime !== 'application/pdf' && <img src={opened.url} alt={f.name} className="w-full rounded-xl border" />}
+            {opened?.id === f.id && (opened.mime === 'application/pdf' ? <PdfView url={opened.url} name={f.name} /> : <img src={opened.url} alt={f.name} className="w-full rounded-xl border" />)}
           </div>
         ))}
         {meeting.can.record && (

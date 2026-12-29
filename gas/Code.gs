@@ -13,7 +13,18 @@
  *   RECEIPT_FOLDER_ID、MEETING_FOLDER_ID   收據與會議資料夾，同樣由 setup() 建立
  */
 
-const props = PropertiesService.getScriptProperties();
+const props = {
+  all: null,
+  /** 一次讀完全部屬性，同一次請求不重複讀 */
+  getProperty(key) {
+    if (!this.all) this.all = PropertiesService.getScriptProperties().getProperties();
+    return this.all[key] === undefined ? null : this.all[key];
+  },
+  setProperty(key, value) {
+    PropertiesService.getScriptProperties().setProperty(key, value);
+    this.all = null;
+  },
+};
 
 /** 推播訊息裡的連結；後面加 ?go=頁面 可直接開到指定頁 */
 const LIFF_URL = 'https://liff.line.me/2012895244-nfvw3XMn';
@@ -27,6 +38,7 @@ function doPost(e) {
     return json_({ ok: false, code: 'bad_request', message: '請求格式錯誤' });
   }
 
+  beginRequest_();
   try {
     const user = verifyIdToken_(body.idToken);
     const handler = ACTIONS[body.action];
@@ -36,13 +48,34 @@ function doPost(e) {
     if (err instanceof AppError) return json_({ ok: false, code: err.code, message: err.message });
     notifyError_(body.action, err);
     return json_({ ok: false, code: 'internal', message: '系統發生錯誤，已通知管理員' });
+  } finally {
+    saveTableCache_();
   }
+}
+
+/** 可以放進 batch 的動作：只讀取，不寫入資料 */
+const READ_ACTIONS = ['me', 'members', 'directory', 'adminHouseholds', 'financeHome', 'meetings', 'meeting', 'parking', 'info'];
+
+/** 一次讀取多項資料，省下每個請求約 1 秒的固定等待；各項權限照樣由各自的 handler 檢查 */
+function batch_(user, p) {
+  const calls = Array.isArray(p.calls) ? p.calls : [];
+  if (calls.length > 12 || calls.some((c) => !c || READ_ACTIONS.indexOf(c.action) < 0)) throw new AppError('bad_request', '請求格式錯誤');
+  return calls.map((c) => {
+    try {
+      return { ok: true, data: ACTIONS[c.action](user, c.payload || {}) };
+    } catch (err) {
+      if (err instanceof AppError) return { ok: false, code: err.code, message: err.message };
+      notifyError_('batch/' + c.action, err);
+      return { ok: false, code: 'internal', message: '系統發生錯誤，已通知管理員' };
+    }
+  });
 }
 
 /** 所有 API。每個 handler 收到的 user 都已通過 LINE 驗證：{ userId, lineName } */
 const ACTIONS = {
   // 身分
   me: (user) => getMe_(user),
+  batch: (user, p) => batch_(user, p),
 
   // 住戶登記與成員
   register: (user, p) => register_(user, p),
@@ -122,9 +155,13 @@ const ACTIONS = {
   saveInfo: (user, p) => saveInfo_(user, p),
 };
 
-/** 向 LINE 驗證 LIFF ID token */
+/** 向 LINE 驗證 LIFF ID token。驗證過的結果快取到 token 到期為止，快取的 key 是 token 的雜湊值 */
 function verifyIdToken_(idToken) {
   if (!idToken) throw new AppError('unauthenticated', '請從 LINE 開啟此頁面');
+  const cache = CacheService.getScriptCache();
+  const key = 'token_' + hash_(idToken);
+  const known = JSON.parse(cache.get(key) || 'null');
+  if (known && known.exp > Date.now() / 1000) return { userId: known.userId, lineName: known.lineName };
   const res = UrlFetchApp.fetch('https://api.line.me/oauth2/v2.1/verify', {
     method: 'post',
     payload: { id_token: idToken, client_id: props.getProperty('LINE_LOGIN_CHANNEL_ID') },
@@ -132,7 +169,10 @@ function verifyIdToken_(idToken) {
   });
   if (res.getResponseCode() !== 200) throw new AppError('unauthenticated', '登入已過期，請關閉後重新開啟');
   const claims = JSON.parse(res.getContentText());
-  return { userId: claims.sub, lineName: claims.name || '' };
+  const user = { userId: claims.sub, lineName: claims.name || '' };
+  const left = Math.floor(claims.exp - Date.now() / 1000);
+  if (left > 0) cache.put(key, JSON.stringify(Object.assign({ exp: claims.exp }, user)), Math.min(left, 21600));
+  return user;
 }
 
 function notifyError_(action, err) {

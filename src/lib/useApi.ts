@@ -1,32 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, ApiError } from './api'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { ensure, keyOf, peek, refresh, subscribe } from './cache'
 import type { Api } from './types'
 
-export const errorText = (err: unknown, fallback = '操作失敗，請稍後再試') => (err instanceof ApiError ? err.message : fallback)
+export { errorText } from './cache'
 
-/** 開啟頁面時讀取一次資料；參數改變或呼叫 reload 會重讀，過程中保留舊資料 */
-export function useApi<K extends keyof Api>(action: K, payload?: Parameters<Api[K]>[0]) {
-  const [data, setData] = useState<ReturnType<Api[K]> | null>(null)
-  const [error, setError] = useState('')
-  const latest = useRef(0)
-  const key = JSON.stringify(payload ?? null)
+/**
+ * 讀取一項資料。讀過的會先顯示，再於背景更新；參數改變或呼叫 reload 會重讀，過程中保留舊資料。
+ * fresh：等這次讀到的新資料才回傳，用在會把內容帶進表單修改的頁面，避免拿舊內容覆蓋別人的修改。
+ */
+export function useApi<K extends keyof Api>(action: K, payload?: Parameters<Api[K]>[0], { fresh = false } = {}) {
+  type Data = ReturnType<Api[K]>
+  const key = keyOf(action, payload)
+  const entry = useSyncExternalStore(subscribe, () => peek(key))
+  const [ready, setReady] = useState(!fresh)
+  const [shown, setShown] = useState<Data | null>(null)
 
-  const reload = useCallback(async () => {
-    const turn = ++latest.current
-    const call = api as (a: K, p?: unknown) => Promise<ReturnType<Api[K]>>
-    try {
-      const result = await call(action, JSON.parse(key) ?? undefined)
-      if (turn !== latest.current) return
-      setData(result)
-      setError('')
-    } catch (err) {
-      if (turn === latest.current) setError(errorText(err, '讀取失敗，請稍後再試'))
-    }
-  }, [action, key])
+  const reload = useCallback(() => refresh(action, JSON.parse(key.slice(action.length + 1)) ?? undefined), [action, key])
 
   useEffect(() => {
-    void reload()
-  }, [reload])
+    if (fresh) void reload().then(() => setReady(true))
+    else void ensure(action, JSON.parse(key.slice(action.length + 1)) ?? undefined)
+  }, [action, key, fresh, reload])
 
-  return { data, error, reload }
+  const latest = ready ? (entry?.data as Data | undefined) : undefined
+  if (latest !== undefined && latest !== shown) setShown(latest)
+
+  return { data: latest ?? shown, error: entry?.error ?? '', reload }
 }

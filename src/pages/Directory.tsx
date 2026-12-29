@@ -1,19 +1,10 @@
-import { useEffect, useState } from 'react'
 import { Phone } from 'lucide-react'
-import { api, ApiError } from '@/lib/api'
-import type { DirectoryEntry } from '@/lib/types'
+import { useApi } from '@/lib/useApi'
 import { Notice, Page } from '@/components/ui'
 
 /** 住戶通訊錄：每戶一位聯絡人，點電話直接撥打 */
 export default function Directory() {
-  const [rows, setRows] = useState<DirectoryEntry[] | null>(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    api('directory')
-      .then(setRows)
-      .catch((err) => setError(err instanceof ApiError ? err.message : '讀取失敗'))
-  }, [])
+  const { data: rows, error } = useApi('directory')
 
   return (
     <Page title="住戶通訊錄" subtitle="每戶顯示一位聯絡人，由戶長設定。">

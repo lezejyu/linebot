@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Link } from 'react-router-dom'
 import { Bike, Building2, ChevronRight, CircleCheck, ClipboardList, ContactRound, DoorOpen, HandCoins, KeyRound, ReceiptText, Users, UserCog, UsersRound, type LucideIcon } from 'lucide-react'
@@ -6,7 +6,7 @@ import { EntryList } from '@/components/EntryList'
 import { LinkRow } from '@/components/LinkRow'
 import { ViewSwitch } from '@/components/ViewSwitch'
 import { Badge, Card, Loading, Notice, Section } from '@/components/ui'
-import { api, usingMockBackend } from '@/lib/api'
+import { usingMockBackend } from '@/lib/api'
 import { money } from '@/lib/finance'
 import { when } from '@/lib/meetings'
 import { canManageHouseholds, isCommittee, loadView, saveView, type View } from '@/lib/roles'
@@ -266,26 +266,16 @@ function CommitteeHome({ me, home, meetings, parking }: HomeProps) {
 
 /** 主委的待處理：還有幾戶沒完成登記 */
 function RegistrationTodo() {
-  const [state, setState] = useState<{ total: number; pending: number } | 'loading' | 'error'>('loading')
+  const { data, error } = useApi('adminHouseholds')
 
-  useEffect(() => {
-    let alive = true
-    api('adminHouseholds')
-      .then((rows) => alive && setState({ total: rows.length, pending: rows.filter((r) => !r.headName).length }))
-      .catch(() => alive && setState('error'))
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  if (state === 'loading') return <div className="h-19 rounded-xl bg-muted motion-safe:animate-pulse" role="status" aria-label="載入中" />
-  if (state === 'error') return <LinkRow to="/admin/households" title="無法讀取登記進度" desc="點這裡到住戶登記管理查看" icon={KeyRound} />
-  if (state.pending === 0) return null
+  if (!data) return error ? <LinkRow to="/admin/households" title="無法讀取登記進度" desc="點這裡到住戶登記管理查看" icon={KeyRound} /> : <Loading className="h-19" />
+  const pending = data.filter((r) => !r.headName).length
+  if (pending === 0) return null
   return (
     <LinkRow
       to="/admin/households"
-      title={`${state.pending} 戶尚未登記`}
-      desc={`已完成 ${state.total - state.pending}／${state.total} 戶`}
+      title={`${pending} 戶尚未登記`}
+      desc={`已完成 ${data.length - pending}／${data.length} 戶`}
       icon={KeyRound}
     />
   )

@@ -1,28 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Printer, RotateCcw } from 'lucide-react'
 import { api, ApiError } from '@/lib/api'
-import type { AdminHousehold, IssuedCode } from '@/lib/types'
+import type { IssuedCode } from '@/lib/types'
 import { Badge, Button, Field, Notice, Page } from '@/components/ui'
 import { Sheet } from '@/components/ui/sheet'
+import { useApi } from '@/lib/useApi'
 import { cn } from '@/lib/utils'
 
 /** 主委／系統管理員：各戶登記狀態、產生並列印登記碼、房屋買賣時重設 */
 export default function AdminHouseholds() {
-  const [rows, setRows] = useState<AdminHousehold[] | null>(null)
+  const { data: rows, error: loadError, reload: load } = useApi('adminHouseholds')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [issued, setIssued] = useState<IssuedCode[]>([])
-  const [error, setError] = useState('')
+  const [actionError, setError] = useState('')
+  const error = actionError || loadError
   const [busy, setBusy] = useState(false)
   const [resetUnit, setResetUnit] = useState<string | null>(null)
-
-  const load = () =>
-    api('adminHouseholds')
-      .then(setRows)
-      .catch((err) => setError(err instanceof ApiError ? err.message : '讀取失敗'))
-
-  useEffect(() => {
-    void load()
-  }, [])
 
   const unregistered = rows?.filter((r) => !r.headName) ?? []
 
