@@ -102,7 +102,7 @@ export type Minute = {
   section: string
   group: string
   content: string
-  kind: '' | 'rotation'
+  kind: '' | 'rotation' | 'lottery'
   yes: number | null
   no: number | null
   author: string
@@ -119,13 +119,25 @@ export type Meeting = MeetingSummary & {
   attachments: { id: string; name: string; mime: string; canRemove: boolean }[]
   approvals: { position: Position; decision: '' | 'approved' | 'returned'; name: string; reason: string }[]
   returned: { position: Position; reason: string } | null
+  /** 這場會議的機車格抽籤狀態，沒有抽籤是空字串 */
+  lottery: '' | 'open' | 'closed'
   hasPdf: boolean
   people: Person[]
   me: { unit: string; checkedIn: boolean }
-  can: { manage: boolean; record: boolean; decide: boolean; rebuild: boolean }
+  can: { manage: boolean; record: boolean; decide: boolean; rebuild: boolean; void: boolean }
 }
 export type MeetingInput = { date: string; time: string; place: string; agenda: string; recorders: string[] }
 export type MinuteInput = { id: string; minuteId?: string; section: string; group: string; content: string; yes: string; no: string; rotation?: Record<Position, string> }
+type LotteryView = { id: string; year: string; name: string; meetingId: string; lots: { unit: string; lot: number }[] }
+export type Parking = {
+  unit: string
+  open: (LotteryView & { drawable: string[] }) | null
+  result: (LotteryView & { isCurrent: boolean; needsImage: boolean }) | null
+  years: { id: string; name: string }[]
+  changes: { unit: string; lot: number; method: 'swap' | 'manual'; reason: string; at: string }[]
+  swaps: { id: string; from: string; to: string; fromLot: number; toLot: number; status: 'asked' | 'agreed'; can: { respond: boolean; cancel: boolean; decide: boolean } }[]
+  can: { start: string; manage: boolean; enter: boolean; void: boolean }
+}
 type MeetingId = { id: string }
 
 export const UNITS = ['2', '3', '4', '5'].flatMap((f) => ['1', '2', '3'].map((n) => `${f}-${n}`))
@@ -190,6 +202,19 @@ export type Api = {
   decideMeeting: (p: MeetingId & { approve: boolean; reason: string }) => MeetingId & { status: MeetingStatus }
   rebuildMeetingDoc: (p: MeetingId) => MeetingId
   acceptPosition: (p: MeetingId & { position: Position }) => Me
+  adminVoidMeeting: (p: MeetingId & { reason: string }) => MeetingId
+  parking: (p: { id: string }) => Parking
+  startLottery: (p: { meetingId: string; year: string }) => { id: string }
+  drawLot: (p: { id: string; unit: string }) => { unit: string; lot: number; already: boolean }
+  closeLottery: (p: { id: string }) => { id: string }
+  saveLotteryImage: (p: { id: string; file: ReceiptUpload }) => { id: string }
+  enterLottery: (p: { year: string; lots: Record<string, string> }) => { id: string }
+  voidLottery: (p: { id: string; reason: string }) => { id: string }
+  requestSwap: (p: { id: string; unit: string }) => { id: string }
+  respondSwap: (p: { id: string; approve: boolean }) => { id: string }
+  cancelSwap: (p: { id: string }) => { id: string }
+  decideSwap: (p: { id: string; approve: boolean }) => { id: string }
+  setLot: (p: { id: string; unit: string; lot: number; reason: string }) => { id: string }
 }
 
 export const RELATION_LABEL: Record<Relation, string> = { owner: '屋主', family: '家人', tenant: '租客' }

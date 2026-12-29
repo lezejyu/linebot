@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { CalendarDays, MapPin, Pencil, Plus, QrCode, UsersRound, type LucideIcon } from 'lucide-react'
+import { Bike, CalendarDays, MapPin, Pencil, Plus, QrCode, UsersRound, type LucideIcon } from 'lucide-react'
 import { Badge, Button, Card, Field, Loading, Notice, Page, Section } from '@/components/ui'
 import { Sheet } from '@/components/ui/sheet'
 import { api } from '@/lib/api'
@@ -14,9 +14,9 @@ import { AcceptOffice } from './Meetings'
 import { MinuteForm } from './MinuteForm'
 import { ProxyForm } from './ProxyForm'
 
-type Panel = { kind: 'attendance' } | { kind: 'proxy' } | { kind: 'return' } | { kind: 'next' } | { kind: 'minute'; minute?: Minute; section: string; rotation: boolean }
+type Panel = { kind: 'attendance' } | { kind: 'proxy' } | { kind: 'return' } | { kind: 'next' } | { kind: 'void' } | { kind: 'minute'; minute?: Minute; section: string; rotation: boolean }
 
-const PANEL_TITLE = { attendance: '登記出席', proxy: '代理出席', return: '退回理由', next: '下次會議時間' }
+const PANEL_TITLE = { attendance: '登記出席', proxy: '代理出席', return: '退回理由', next: '下次會議時間', void: '刪除會議' }
 
 /** 會議頁：依狀態和身分顯示簽到、紀錄、定稿（推播連結會開到這裡） */
 export default function MeetingPage() {
@@ -134,6 +134,11 @@ export default function MeetingPage() {
                     <UsersRound className="size-4" aria-hidden /> 加入管委會輪替
                   </Button>
                 )}
+                {live && s === '議題決議' && (data.lottery === 'open' || (data.can.manage && !data.lottery)) && (
+                  <Link to="/parking" className="flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-medium text-primary hover:bg-muted">
+                    <Bike className="size-4" aria-hidden /> {data.lottery ? '機車格抽籤進行中，前往抽籤' : '進行機車格抽籤'}
+                  </Link>
+                )}
               </div>
             </Section>
           ))}
@@ -192,6 +197,11 @@ export default function MeetingPage() {
             重新產生會議紀錄文件
           </Button>
         )}
+        {data.can.void && (
+          <Button variant="ghost" className="text-destructive" onClick={() => setPanel({ kind: 'void' })}>
+            刪除這場會議（系統管理員）
+          </Button>
+        )}
       </div>
 
       <Sheet open={!!panel} onClose={() => setPanel(null)} title={!panel ? '' : panel.kind === 'minute' ? (panel.rotation ? '管委會輪替' : panel.minute ? '修改紀錄' : '新增紀錄') : PANEL_TITLE[panel.kind]}>
@@ -209,6 +219,12 @@ export default function MeetingPage() {
         )}
         {panel?.kind === 'return' && <TextForm label="委員和紀錄人會看到這段說明" button="確定退回" danger busy={busy === 'return'} onSubmit={(reason) => run('return', () => api('decideMeeting', { id, approve: false, reason }))} />}
         {panel?.kind === 'next' && <TextForm label="例如：117 年 6 月，留空表示另行通知" button="儲存" initial={data.nextMeeting} optional busy={busy === 'next'} onSubmit={(text) => run('next', () => api('setNextMeeting', { id, text }))} />}
+        {panel?.kind === 'void' && (
+          <>
+            <p className="mb-4">用來清除測試會議。會議和當場的抽籤結果都會隱藏，不會通知住戶。</p>
+            <TextForm label="理由" button="確定刪除" danger busy={busy === 'void'} onSubmit={(reason) => run('void', async () => { await api('adminVoidMeeting', { id, reason }); navigate('/meetings', { replace: true }) })} />
+          </>
+        )}
         {panel && actionError && (
           <div className="mt-3">
             <Notice tone="error">{actionError}</Notice>

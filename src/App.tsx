@@ -24,6 +24,7 @@ import { EditMeeting, NewMeeting } from '@/pages/meetings/MeetingForm'
 import MeetingPage from '@/pages/meetings/MeetingPage'
 import Meetings from '@/pages/meetings/Meetings'
 import QrPage from '@/pages/meetings/QrPage'
+import ParkingPage from '@/pages/parking/ParkingPage'
 
 /** 登入完成、網址整理好之後才啟動路由 */
 function Boot() {
@@ -96,7 +97,7 @@ function Gate() {
           <Route path="/finance/entry/:id" element={<EntryPage />} />
           <Route path="/finance/ledger" element={<LedgerPage />} />
           <Route path="/finance/fees" element={guard(isCommittee(me), <Fees />)} />
-          <Route path="/parking" element={<ComingSoon title="機車格抽籤" />} />
+          <Route path="/parking" element={<ParkingPage />} />
           <Route path="/meetings" element={<Meetings />} />
           <Route path="/meetings/new" element={guard(me.positions.includes('主任委員'), <NewMeeting />)} />
           <Route path="/meetings/:id" element={<MeetingPage />} />

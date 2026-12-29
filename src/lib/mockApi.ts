@@ -11,9 +11,10 @@ import codeGs from '../../gas/Code.gs?raw'
 import dbGs from '../../gas/Db.gs?raw'
 import financeGs from '../../gas/Finance.gs?raw'
 import householdsGs from '../../gas/Households.gs?raw'
+import lotteryGs from '../../gas/Lottery.gs?raw'
 import meetingsGs from '../../gas/Meetings.gs?raw'
 
-const KEY = 'lezejyu-mock-v3'
+const KEY = 'lezejyu-mock-v4'
 
 type Store = { props: Record<string, string>; sheets: Record<string, string[][]>; files: Record<string, { name: string; mime: string; data: string }> }
 type User = { userId: string; lineName: string }
@@ -130,7 +131,7 @@ const services = {
   ContentService: {},
 }
 
-const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs, meetingsGs].join('\n')}\nreturn { ACTIONS, setup }`)(...Object.values(services)) as Gas
+const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs, meetingsGs, lotteryGs].join('\n')}\nreturn { ACTIONS, setup }`)(...Object.values(services)) as Gas
 
 function seed() {
   Object.assign(store.props, { ADMIN_USER_IDS: 'U-dev-mock,U-dev-系統管理員', CHANNEL_ACCESS_TOKEN: 'mock' })

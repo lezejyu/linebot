@@ -11,7 +11,7 @@ import { money } from '@/lib/finance'
 import { when } from '@/lib/meetings'
 import { canManageHouseholds, isCommittee, loadView, saveView, type View } from '@/lib/roles'
 import { useMe } from '@/lib/session'
-import { RELATION_LABEL, type FinanceHome, type Me, type Meetings } from '@/lib/types'
+import { RELATION_LABEL, type FinanceHome, type Me, type Meetings, type Parking } from '@/lib/types'
 import { useApi } from '@/lib/useApi'
 
 const EASE = [0.22, 1, 0.36, 1] as const
@@ -31,6 +31,7 @@ export default function Home() {
   const [hello] = useState(() => greeting(new Date().getHours()))
   const finance = useApi('financeHome')
   const meetings = useApi('meetings')
+  const parking = useApi('parking', { id: '' })
   const member = me.member!
 
   function changeView(next: View) {
@@ -73,8 +74,8 @@ export default function Home() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: EASE }}
       >
-        {(finance.error || meetings.error) && <Notice tone="error">{finance.error || meetings.error}</Notice>}
-        {view === 'committee' ? <CommitteeHome me={me} home={finance.data} meetings={meetings.data} /> : <ResidentHome me={me} home={finance.data} meetings={meetings.data} />}
+        {(finance.error || meetings.error || parking.error) && <Notice tone="error">{finance.error || meetings.error || parking.error}</Notice>}
+        {view === 'committee' ? <CommitteeHome me={me} home={finance.data} meetings={meetings.data} parking={parking.data} /> : <ResidentHome me={me} home={finance.data} meetings={meetings.data} parking={parking.data} />}
       </motion.div>
     </div>
   )
@@ -120,7 +121,17 @@ function Balance({ home }: { home: FinanceHome | null }) {
   )
 }
 
-type HomeProps = { me: Me; home: FinanceHome | null; meetings: Meetings | null }
+type HomeProps = { me: Me; home: FinanceHome | null; meetings: Meetings | null; parking: Parking | null }
+
+/** 車位相關的待辦：抽籤進行中、輪到自己回覆或核准的交換 */
+function parkingTodos(p: Parking) {
+  const undrawn = p.open?.drawable.filter((u) => !p.open!.lots.some((l) => l.unit === u)) ?? []
+  return [
+    ...(p.open ? [{ title: '機車格抽籤進行中', desc: undrawn.length ? `${undrawn.join('、')} 還沒抽` : '查看即時結果' }] : []),
+    ...p.swaps.filter((s) => s.can.respond).map((s) => ({ title: `${s.from} 想和你們交換機車格`, desc: '請回覆是否同意' })),
+    ...p.swaps.filter((s) => s.can.decide).map((s) => ({ title: '機車格交換待核准', desc: `${s.from} ⇄ ${s.to}` })),
+  ]
+}
 
 const needsAttention = (m: Meetings['rows'][number]) => m.needsMe || m.status === 'scheduled' || m.status === 'open'
 
@@ -142,16 +153,19 @@ function MeetingTodos({ meetings }: { meetings: Meetings }) {
 
 const hasMeetingTodo = (m: Meetings) => m.offices.length > 0 || m.rows.some(needsAttention)
 
-function ResidentHome({ me, home, meetings }: HomeProps) {
+function ResidentHome({ me, home, meetings, parking }: HomeProps) {
   const unpaid = home?.periods.filter((p) => p.key <= home.currentPeriod && p.state === 'none') ?? []
   const inProgress = home?.mine.filter((e) => e.status === 'pending' || e.status === 'review' || e.status === 'paying') ?? []
   return (
     <>
       <Section title="待辦提醒">
-        {!home || !meetings ? (
+        {!home || !meetings || !parking ? (
           <Loading className="h-19" />
-        ) : unpaid.length || hasMeetingTodo(meetings) ? (
+        ) : unpaid.length || hasMeetingTodo(meetings) || parkingTodos(parking).length ? (
           <div className="flex flex-col gap-3">
+            {parkingTodos(parking).map((t) => (
+              <LinkRow key={t.title + t.desc} to="/parking" {...t} icon={Bike} />
+            ))}
             <MeetingTodos meetings={meetings} />
             {unpaid.length > 0 && <LinkRow to="/finance/pay" title={unpaid.length > 1 ? `${unpaid.length} 期管理費尚未繳` : `${unpaid[0].label}管理費`} desc={`${money(home.fee * unpaid.length)}，匯款後請回報`} icon={ReceiptText} />}
           </div>
@@ -167,7 +181,7 @@ function ResidentHome({ me, home, meetings }: HomeProps) {
           <QuickAction to="/finance/pay" label="繳款回報" icon={ReceiptText} soon={home?.open === false} />
           <QuickAction to="/finance/claim" label="請款申請" icon={HandCoins} soon={home?.open === false} />
           <QuickAction to="/info" label="柵門密碼" icon={DoorOpen} soon />
-          <QuickAction to="/parking" label="我的車位" icon={Bike} soon />
+          <QuickAction to="/parking" label="我的車位" icon={Bike} />
         </div>
       </Section>
 
@@ -195,7 +209,7 @@ function ResidentHome({ me, home, meetings }: HomeProps) {
   )
 }
 
-function CommitteeHome({ me, home, meetings }: HomeProps) {
+function CommitteeHome({ me, home, meetings, parking }: HomeProps) {
   const canManage = canManageHouseholds(me)
   const reviews = meetings?.rows.filter((m) => m.needsMe) ?? []
   const todos = home
@@ -209,7 +223,10 @@ function CommitteeHome({ me, home, meetings }: HomeProps) {
     <>
       <Section title="待處理">
         <div className="flex flex-col gap-3">
-          {(!home || !meetings) && <Loading className="h-19" />}
+          {(!home || !meetings || !parking) && <Loading className="h-19" />}
+          {(parking ? parkingTodos(parking) : []).map((t) => (
+            <LinkRow key={t.title + t.desc} to="/parking" {...t} icon={Bike} />
+          ))}
           {reviews.map((m) => (
             <LinkRow key={m.id} to={`/meetings/${m.id}`} title="會議紀錄待審核" desc={m.title} icon={UsersRound} />
           ))}
@@ -217,7 +234,7 @@ function CommitteeHome({ me, home, meetings }: HomeProps) {
             <LinkRow key={t.label} to="/finance" title={`${t.count} 筆${t.label}`} desc="到財務頁處理" icon={ReceiptText} />
           ))}
           {canManage && <RegistrationTodo />}
-          {home && meetings && !todos.length && !reviews.length && !canManage && <NothingToDo />}
+          {home && meetings && parking && !parkingTodos(parking).length && !todos.length && !reviews.length && !canManage && <NothingToDo />}
         </div>
       </Section>
 
@@ -230,7 +247,7 @@ function CommitteeHome({ me, home, meetings }: HomeProps) {
           <LinkRow to="/finance" title="財務審核與撥款" desc="確認入帳、審核請款、撥款" icon={ReceiptText} />
           <LinkRow to="/finance/fees" title="各戶繳費狀況" desc="每期入帳情形、管理費金額" icon={ClipboardList} />
           <LinkRow to="/meetings" title="會議管理" desc="建立會議、紀錄定稿" icon={UsersRound} />
-          <LinkRow title="抽籤管理" desc="開始與結束抽籤、核准交換" icon={Bike} />
+          <LinkRow to="/parking" title="抽籤管理" desc="開始與結束抽籤、核准交換" icon={Bike} />
         </div>
       </Section>
     </>
