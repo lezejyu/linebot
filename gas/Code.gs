@@ -101,6 +101,21 @@ const ACTIONS = {
   decideMeeting: (user, p) => decideMeeting_(user, p),
   rebuildMeetingDoc: (user, p) => rebuildMeetingDoc_(user, p),
   acceptPosition: (user, p) => acceptPosition_(user, p),
+  adminVoidMeeting: (user, p) => adminVoidMeeting_(user, p),
+
+  // 機車格抽籤
+  parking: (user, p) => parking_(user, p),
+  startLottery: (user, p) => startLottery_(user, p),
+  drawLot: (user, p) => drawLot_(user, p),
+  closeLottery: (user, p) => closeLottery_(user, p),
+  saveLotteryImage: (user, p) => saveLotteryImage_(user, p),
+  enterLottery: (user, p) => enterLottery_(user, p),
+  voidLottery: (user, p) => voidLottery_(user, p),
+  requestSwap: (user, p) => requestSwap_(user, p),
+  respondSwap: (user, p) => respondSwap_(user, p),
+  cancelSwap: (user, p) => cancelSwap_(user, p),
+  decideSwap: (user, p) => decideSwap_(user, p),
+  setLot: (user, p) => setLot_(user, p),
 };
 
 /** 向 LINE 驗證 LIFF ID token */

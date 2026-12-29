@@ -26,6 +26,9 @@ const SCHEMA = {
   minutes: ['id', 'meeting_id', 'section', 'topic', 'content', 'yes', 'no', 'kind', 'data', 'author_id', 'author_name', 'created_at', 'updated_at', 'deleted_at'],
   approvals: ['meeting_id', 'round', 'position', 'user_id', 'name', 'decision', 'reason', 'created_at'],
   attachments: ['id', 'meeting_id', 'file_id', 'name', 'mime', 'user_id', 'created_at', 'removed_at'],
+  lotteries: ['id', 'year', 'meeting_id', 'status', 'image_id', 'opened_by', 'opened_at', 'closed_by', 'closed_at'],
+  draws: ['lottery_id', 'unit', 'lot', 'method', 'reason', 'user_id', 'name', 'created_at'],
+  swaps: ['id', 'lottery_id', 'from_unit', 'to_unit', 'from_lot', 'to_lot', 'status', 'requested_by', 'created_at', 'updated_at'],
   audit: ['ts', 'actor', 'action', 'target', 'detail'],
 };
 

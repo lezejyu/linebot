@@ -169,13 +169,14 @@ function meeting_(user, p) {
           .map((m) => ({
             id: m.id, section: m.section, group: m.topic, content: m.content, kind: m.kind,
             yes: m.yes === '' ? null : Number(m.yes), no: m.no === '' ? null : Number(m.no),
-            author: m.author_name, canEdit: editable && (role.chair || m.author_id === user.userId),
+            author: m.author_name, canEdit: editable && m.kind !== 'lottery' && (role.chair || m.author_id === user.userId),
             rotation: m.kind === 'rotation' ? rotationView_(m, nameOf) : [],
           }))
       : [],
     attachments: canRead ? attachmentsOf_(row.id).map((a) => ({ id: a.id, name: a.name, mime: a.mime, canRemove: editable && (role.chair || a.user_id === user.userId) })) : [],
     approvals: role.committee || row.status === 'final' ? approvals : [],
     returned: row.status === 'open' && lastReturn && (role.committee || role.recorder) ? { position: lastReturn.position, reason: lastReturn.reason } : null,
+    lottery: (table_('lotteries').rows.find((l) => l.meeting_id === row.id && l.status !== 'void') || {}).status || '',
     hasPdf: row.status === 'final' && !!row.pdf_id,
     // 給主委選紀錄人、給紀錄人代勾出席用
     people: role.recorder ? members.filter((m) => !m.left_at).map((m) => ({ userId: m.user_id, unit: m.unit, name: m.name })).sort((a, b) => (a.unit < b.unit ? -1 : 1)) : [],
@@ -185,6 +186,7 @@ function meeting_(user, p) {
       record: editable,
       decide: approvals.some((a) => role.positions.indexOf(a.position) >= 0 && !a.decision) && row.status === 'review',
       rebuild: role.chair && row.status === 'final',
+      void: isAdmin_(user.userId),
     },
   });
 }
@@ -286,6 +288,20 @@ function cancelMeeting_(user, p) {
   const text = '會議取消\n' + row.title + '\n原訂 ' + row.date.replace(/-/g, '/') + ' ' + row.time;
   pushAll_(meetingAudience_(row), text);
   return out;
+}
+
+/** 系統管理員清除測試會議：整場隱藏，連同當場的抽籤作廢。資料與稽核紀錄保留，不發通知 */
+function adminVoidMeeting_(user, p) {
+  if (!isAdmin_(user.userId)) throw new AppError('forbidden', '只有系統管理員可以刪除會議');
+  const reason = cleanText_(p.reason, 200, '請填寫刪除理由');
+  return withLock_(() => {
+    const meetings = table_('meetings');
+    const row = getMeeting_(p.id, meetings);
+    table_('lotteries').rows.filter((l) => l.meeting_id === row.id && l.status !== 'void').forEach((l) => voidLotteryRow_(user, l.id, reason));
+    audit_(user.userId, 'void_meeting', row.id, { before: row.status, reason: reason });
+    meetings.update(row, { status: 'cancelled' });
+    return { id: row.id };
+  });
 }
 
 function moveMeeting_(user, id, from, to, extra) {
@@ -424,6 +440,7 @@ function saveMinute_(user, p) {
 function editableMinute_(user, row, table, minuteId) {
   const x = table.rows.find((r) => r.id === minuteId && r.meeting_id === row.id && !r.deleted_at);
   if (!x) throw new AppError('not_found', '找不到這一條紀錄');
+  if (x.kind === 'lottery') throw new AppError('forbidden', '抽籤結果由系統產生，不能修改');
   if (x.author_id !== user.userId && !meetingRole_(user, row).chair) throw new AppError('forbidden', '只能修改自己寫的紀錄');
   return x;
 }
@@ -516,6 +533,7 @@ function submitMeeting_(user, p) {
   if (vacant.length) throw new AppError('conflict', '尚未指定' + vacant.join('、') + '，無法送出審核');
   const row = getMeeting_(p.id);
   if (!table_('minutes').rows.some((m) => m.meeting_id === row.id && !m.deleted_at)) throw new AppError('bad_request', '還沒有任何會議紀錄');
+  if (table_('lotteries').rows.some((l) => l.meeting_id === row.id && l.status === 'open')) throw new AppError('conflict', '機車格抽籤還沒結束');
   if (!attendanceOf_(row.id).length) throw new AppError('bad_request', '還沒有出席紀錄');
   const out = moveMeeting_(user, p.id, ['open'], 'review', { submitted_at: now_() });
   pushAll_(committee_(), '會議紀錄待審核\n' + row.title + meetingLink_(row.id));
