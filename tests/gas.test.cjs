@@ -359,8 +359,9 @@ assert(save('Usup','vendors',[{...v1,type:'x'}]).ERR==='bad_request' && save('Us
 save('Usup','vendors',[v1]); assert(call('Ures','info').vendors[0].name==='測試水電', '更新廠商');
 assert(save('Usup','lock',{text:'a',url:'http://x.com'}).ERR==='bad_request' && save('Usup','lock',{text:'a',url:'javascript:alert(1)'}).ERR==='bad_request', '連結只收 https');
 save('Usup','lock',{text:'步驟一\n步驟二',url:'https://example.com/a'}); assert(call('Ures','info').lock.text.includes('\n'), '電子鎖說明');
-assert(save('Usup','cars',{'2-1':'5','2-2':'5'}).ERR==='bad_request', '汽車車位不能重複');
-save('Usup','cars',{'2-1':'5'}); assert(call('Ures','info').cars['2-1']==='5' && call('Ures','info').cars['2-2']==='', '汽車車位可以先填一部分');
+assert(save('Usup','cars',{'2-1':'5'}).ERR==='bad_request', '汽車車位固定，不能更新');
+const cars = call('Ures','info').cars;
+assert(Object.keys(cars).length===12 && new Set(Object.values(cars)).size===12 && cars['4-2']==='9' && cars['2-2']==='3a' && cars['5-3']==='10', '12 戶各有一個汽車車位');
 assert(save('Usup','areas',{...inf.areas,'2-1':'abc'}).ERR==='bad_request', '坪數要是數字');
 save('Usup','areas',{...inf.areas,'2-1':'40.5'}); assert(call('Ures','info').areas['2-1']==='40.5', '更新坪數');
 assert(save('Usup','seq_RM2027','1').ERR==='bad_request' && save('Usup','constructor',{}).ERR==='bad_request', '不能寫入其他設定');

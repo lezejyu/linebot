@@ -2,7 +2,9 @@ import { useState, type ReactNode } from 'react'
 import { Check, Copy, ExternalLink, Phone } from 'lucide-react'
 import { Navigate, useParams } from 'react-router-dom'
 import { Button, Card, Loading, Notice, Page } from '@/components/ui'
-import { INFO_TITLE, isEmpty, isInfoKey, telHref, type SectionKey } from '@/lib/info'
+import { CarMap } from '@/components/CarMap'
+import { INFO_TITLE, isEditable, isEmpty, isInfoKey, telHref, type InfoKey } from '@/lib/info'
+import { useMe } from '@/lib/session'
 import { UNITS, type Info } from '@/lib/types'
 import { useApi } from '@/lib/useApi'
 import { InfoForm } from './InfoForm'
@@ -14,13 +16,13 @@ export default function InfoPage() {
   const [editing, setEditing] = useState(false)
   if (!isInfoKey(section)) return <Navigate to="/info" replace />
 
-  const canEdit = !!data && section !== 'officers' && (section === 'bank' ? data.can.bank : data.can.edit)
+  const canEdit = !!data && isEditable(section) && (section === 'bank' ? data.can.bank : data.can.edit)
   return (
     <Page title={INFO_TITLE[section]}>
       {error && <Notice tone="error">{error}</Notice>}
       {!data && !error && <Loading />}
       {data &&
-        (editing && section !== 'officers' ? (
+        (editing && isEditable(section) ? (
           <InfoForm
             section={section}
             info={data}
@@ -41,7 +43,8 @@ export default function InfoPage() {
   )
 }
 
-function View({ section, info }: { section: SectionKey | 'officers'; info: Info }) {
+function View({ section, info }: { section: InfoKey; info: Info }) {
+  const unit = useMe().me.member?.unit
   switch (section) {
     case 'gate':
       return (
@@ -92,13 +95,24 @@ function View({ section, info }: { section: SectionKey | 'officers'; info: Info 
           ))}
         </ul>
       )
-    default:
+    case 'cars':
+      return (
+        <Card className="flex flex-col gap-4">
+          {unit && info.cars[unit] && (
+            <p className="text-lg font-semibold">
+              {unit} 的車位是 {info.cars[unit]} 號
+            </p>
+          )}
+          <CarMap cars={info.cars} mine={unit} />
+        </Card>
+      )
+    case 'areas':
       return (
         <ul className="divide-y rounded-xl border bg-card">
           {UNITS.map((u) => (
             <li key={u} className="flex justify-between px-4 py-3 tabular-nums">
               <span className="font-medium">{u}</span>
-              <span>{section === 'areas' ? `${info.areas[u]} 坪` : info.cars[u] ? `車位 ${info.cars[u]}` : '尚未填寫'}</span>
+              <span>{info.areas[u]} 坪</span>
             </li>
           ))}
         </ul>

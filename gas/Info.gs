@@ -1,6 +1,6 @@
 /**
  * 社區資訊：柵門密碼、廠商窗口、匯款帳戶、坪數、電子鎖說明、汽車車位。
- * 內容以 JSON 存在 settings 工作表（key 為 info_ 開頭），由委員在頁面上更新，不寫進程式碼。
+ * 除了固定的汽車車位，內容以 JSON 存在 settings 工作表（key 為 info_ 開頭），由委員在頁面上更新。
  */
 
 const VENDOR_TYPES = ['清潔', '電梯保養', '營造', '水電', '弱電', '其他'];
@@ -12,6 +12,14 @@ function defaultAreas_() {
   UNITS.forEach((u) => (out[u] = String((u[0] === '5' ? [36.4, 36.49, 30.45] : [36.64, 36.74, 31.75])[Number(u[2]) - 1])));
   return out;
 }
+
+/** 汽車車位：各戶固定，不隨抽籤或委員更新變動 */
+const CAR_SPACES = {
+  '2-1': '11', '2-2': '3a', '2-3': '7',
+  '3-1': '3', '3-2': '5', '3-3': '6',
+  '4-1': '12', '4-2': '9', '4-3': '8',
+  '5-1': '1', '5-2': '2', '5-3': '10',
+};
 
 /** 每一類的空白內容與輸入檢查 */
 const INFO_SECTIONS = {
@@ -60,18 +68,6 @@ const INFO_SECTIONS = {
       return { text: text, url: url };
     },
   },
-  cars: {
-    empty: () => perUnit_({}, () => ''),
-    clean: (v) => {
-      const used = {};
-      return perUnit_(v, (s, unit) => {
-        const space = cleanText_(s, 10);
-        if (space && used[space]) throw new AppError('bad_request', unit + ' 和 ' + used[space] + ' 的車位重複');
-        if (space) used[space] = unit;
-        return space;
-      });
-    },
-  },
 };
 
 function perUnit_(v, clean) {
@@ -105,6 +101,7 @@ function info_(user) {
   const members = table_('members').rows;
   const positions = table_('positions').rows.filter((r) => !r.until);
   const out = {
+    cars: CAR_SPACES,
     officers: POSITIONS.map((position) => {
       const row = positions.find((r) => r.position === position);
       const m = row ? activeMember_(row.user_id, members) : null;

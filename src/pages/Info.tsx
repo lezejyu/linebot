@@ -11,7 +11,7 @@ export default function Info() {
         <LinkRow to="/household" title="我的住戶" desc="成員、邀請家人或租客" icon={Users} />
         <LinkRow to="/info/gate" title="柵門密碼" desc="社區出入口密碼" icon={DoorOpen} />
         <LinkRow to="/parking" title="機車車位" desc="抽籤結果、車位圖" icon={Bike} />
-        <LinkRow to="/info/cars" title="汽車車位" desc="各戶固定車位" icon={CarFront} />
+        <LinkRow to="/info/cars" title="汽車車位" desc="各戶固定車位、車位圖" icon={CarFront} />
         <LinkRow to="/info/vendors" title="廠商窗口" desc="清潔、電梯、營造、水電、弱電" icon={Wrench} />
         <LinkRow to="/info/officers" title="委員聯絡資訊" desc="本屆管委會" icon={Phone} />
         <LinkRow to="/info/bank" title="匯款帳戶" desc="管理費匯入的社區帳戶" icon={Landmark} />

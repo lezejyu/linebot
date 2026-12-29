@@ -12,7 +12,7 @@ const BLANK: Vendor = { type: '', name: '', contact: '', phone: '', note: '' }
 
 /** 委員更新社區資訊的表單 */
 export function InfoForm({ section, info, onCancel, onSaved }: Props) {
-  const [draft, setDraft] = useState<InfoSections>({ gate: info.gate, vendors: info.vendors.length ? info.vendors : [BLANK], bank: info.bank, areas: info.areas, lock: info.lock, cars: info.cars })
+  const [draft, setDraft] = useState<InfoSections>({ gate: info.gate, vendors: info.vendors.length ? info.vendors : [BLANK], bank: info.bank, areas: info.areas, lock: info.lock })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -68,15 +68,12 @@ export function InfoForm({ section, info, onCancel, onSaved }: Props) {
           <Field label="影片或文件連結（選填）" type="url" placeholder="https://" {...bind('lock', 'url')} />
         </>
       )}
-      {(section === 'areas' || section === 'cars') && (
-        <>
-          {section === 'cars' && <p className="text-sm text-muted-foreground">填車位編號，還不確定的可以先留空。</p>}
-          <div className="grid grid-cols-3 gap-3">
-            {UNITS.map((u) => (
-              <Field key={u} label={u} required={section === 'areas'} inputMode={section === 'areas' ? 'decimal' : undefined} maxLength={section === 'areas' ? 6 : 10} {...bind(section, u)} />
-            ))}
-          </div>
-        </>
+      {section === 'areas' && (
+        <div className="grid grid-cols-3 gap-3">
+          {UNITS.map((u) => (
+            <Field key={u} label={u} required inputMode="decimal" maxLength={6} {...bind('areas', u)} />
+          ))}
+        </div>
       )}
       {section === 'vendors' && (
         <>

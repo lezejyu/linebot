@@ -139,16 +139,17 @@ export type Parking = {
   can: { start: string; manage: boolean; enter: boolean; void: boolean }
 }
 export type Vendor = { type: string; name: string; contact: string; phone: string; note: string }
-/** 委員可以更新的社區資訊；areas、cars 以戶別為 key */
+/** 委員可以更新的社區資訊；areas 以戶別為 key */
 export type InfoSections = {
   gate: { code: string; note: string }
   vendors: Vendor[]
   bank: { bankName: string; bankCode: string; account: string; accountName: string; note: string }
   areas: Record<string, string>
   lock: { text: string; url: string }
-  cars: Record<string, string>
 }
 export type Info = InfoSections & {
+  /** 固定的汽車車位，以戶別為 key */
+  cars: Record<string, string>
   officers: { position: Position; name: string; unit: string; phone: string }[]
   can: { edit: boolean; bank: boolean }
 }
