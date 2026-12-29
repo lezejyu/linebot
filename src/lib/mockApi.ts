@@ -7,6 +7,7 @@
  *   （不加）主任委員兼系統管理員 5-3、財務委員 5-1、監察委員 5-2、小明 2-1、系統管理員 4-1
  *   其他名字都是還沒登記的人。在主控台執行 localStorage.clear() 可以重來。
  */
+import archiveGs from '../../gas/Archive.gs?raw'
 import codeGs from '../../gas/Code.gs?raw'
 import dbGs from '../../gas/Db.gs?raw'
 import financeGs from '../../gas/Finance.gs?raw'
@@ -19,7 +20,7 @@ const KEY = 'lezejyu-mock-v4'
 
 type Store = { props: Record<string, string>; sheets: Record<string, string[][]>; files: Record<string, { name: string; mime: string; data: string }> }
 type User = { userId: string; lineName: string }
-type Gas = { ACTIONS: Record<string, (user: User, p: Record<string, unknown>) => unknown>; setup: () => void; beginRequest_: () => void; saveTableCache_: () => void; buildPendingDocs: () => void }
+type Gas = { ACTIONS: Record<string, (user: User, p: Record<string, unknown>) => unknown>; setup: () => void; beginRequest_: () => void; saveTableCache_: () => void; buildPendingDocs: () => void; runArchives: () => void }
 
 function load(): Store {
   try {
@@ -90,10 +91,21 @@ const spreadsheet = {
   deleteSheet() {},
 }
 
+const fakeReport = () => {
+  const sheet = { ...fakeSheet(''), clear() {}, getRange: () => range }
+  const range = { setNumberFormat: () => range, setFontWeight: () => range, setValues: () => range }
+  return { getId: () => 'mock-report', getSheetByName: () => null, insertSheet: () => sheet }
+}
+
 type Blob = { name: string; mime: string; data: string; getBytes: () => string }
+const noItems = () => ({ hasNext: () => false, next: () => null })
 const fakeFolder = () => ({
   getId: () => 'mock-folder',
   createFolder: fakeFolder,
+  isTrashed: () => false,
+  getFolders: noItems,
+  getFoldersByName: noItems,
+  getFilesByName: noItems,
   createFile(blob: Blob) {
     const id = crypto.randomUUID()
     store.files[id] = { name: blob.name, mime: blob.mime, data: blob.data }
@@ -110,8 +122,8 @@ const FAKE_PDF = `%PDF-1.4
 endstream endobj
 trailer<</Root 1 0 R>>`
 
-/** 會議文件在背景產生：模擬等 3 秒後執行 */
-const newTrigger = (name: string) => {
+/** 會議文件與年度歸檔在背景執行：模擬等 3 秒 */
+const newTrigger = (name: 'buildPendingDocs' | 'runArchives') => {
   const trigger = {
     timeBased: () => trigger,
     everyDays: () => trigger,
@@ -119,9 +131,9 @@ const newTrigger = (name: string) => {
     inTimezone: () => trigger,
     after: () => trigger,
     create() {
-      if (name !== 'buildPendingDocs') return
+      if (!['buildPendingDocs', 'runArchives'].includes(name)) return
       setTimeout(() => {
-        gas.buildPendingDocs()
+        gas[name]()
         save()
       }, 3_000)
     },
@@ -133,8 +145,9 @@ const cache = new Map<string, string>()
 
 const services = {
   PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ ...store.props }), setProperty: (k: string, v: string) => (store.props[k] = v) }) },
-  SpreadsheetApp: { create: () => spreadsheet, openById: () => spreadsheet, flush() {} },
-  DriveApp: { createFolder: fakeFolder, getFolderById: fakeFolder, getFileById: (id: string) => ({ getBlob: () => ({ getBytes: () => store.files[id].data }), moveTo() {}, getAs: () => ({ setName: (name: string) => ({ name, mime: 'application/pdf', data: btoa(FAKE_PDF) }) }) }) },
+  // 歸檔產生的報表不用留下來，也不能寫進資料試算表
+  SpreadsheetApp: { create: (name: string) => (name === '樂澤居系統資料' ? spreadsheet : fakeReport()), openById: () => spreadsheet, flush() {} },
+  DriveApp: { createFolder: fakeFolder, getFolderById: fakeFolder, getFileById: (id: string) => ({ getBlob: () => ({ getBytes: () => store.files[id].data }), moveTo() {}, makeCopy() {}, getAs: () => ({ setName: (name: string) => ({ name, mime: 'application/pdf', data: btoa(FAKE_PDF) }) }) }) },
   DocumentApp: {
     ParagraphHeading: {},
     create: () => ({ getId: () => 'mock-doc', saveAndClose() {}, getBody: () => ({ appendParagraph: () => ({ setHeading() {} }), appendImage: () => fakeImage }) }),
@@ -162,7 +175,7 @@ const services = {
   ContentService: {},
 }
 
-const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs, meetingsGs, lotteryGs, infoGs].join('\n')}\nreturn { ACTIONS, setup, beginRequest_, saveTableCache_, buildPendingDocs }`)(...Object.values(services)) as Gas
+const gas = new Function(...Object.keys(services), `${[codeGs, dbGs, householdsGs, financeGs, meetingsGs, lotteryGs, infoGs, archiveGs].join('\n')}\nreturn { ACTIONS, setup, beginRequest_, saveTableCache_, buildPendingDocs, runArchives }`)(...Object.values(services)) as Gas
 
 function seed() {
   Object.assign(store.props, { ADMIN_USER_IDS: 'U-dev-mock,U-dev-系統管理員', CHANNEL_ACCESS_TOKEN: 'mock' })

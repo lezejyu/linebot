@@ -15,7 +15,7 @@ export class ApiError extends Error {
 }
 
 /** 只讀取資料的動作；其他動作成功後，畫面上讀過的資料都要更新 */
-const READS: (keyof Api)[] = ['me', 'batch', 'inviteInfo', 'members', 'directory', 'adminHouseholds', 'adminPositions', 'financeHome', 'ledger', 'entryDetail', 'receipt', 'payoutInfo', 'feeStatus', 'meetings', 'meetingPeople', 'meeting', 'meetingQr', 'meetingFile', 'parking', 'info']
+const READS: (keyof Api)[] = ['me', 'batch', 'inviteInfo', 'members', 'directory', 'adminHouseholds', 'adminPositions', 'adminArchive', 'financeHome', 'ledger', 'entryDetail', 'receipt', 'payoutInfo', 'feeStatus', 'meetings', 'meetingPeople', 'meeting', 'meetingQr', 'meetingFile', 'parking', 'info']
 let afterWrite: (result?: unknown) => void = () => {}
 export const onWrite = (listener: (result?: unknown) => void) => void (afterWrite = listener)
 

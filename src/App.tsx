@@ -12,6 +12,7 @@ import Household from '@/pages/Household'
 import Directory from '@/pages/Directory'
 import Info from '@/pages/Info'
 import InfoPage from '@/pages/info/InfoPage'
+import AdminArchive from '@/pages/AdminArchive'
 import AdminHouseholds from '@/pages/AdminHouseholds'
 import AdminPositions from '@/pages/AdminPositions'
 import EntryPage from '@/pages/finance/EntryPage'
@@ -91,6 +92,7 @@ function Gate() {
           <Route path="/directory" element={<Directory />} />
           <Route path="/admin/households" element={guard(canAdmin, <AdminHouseholds />)} />
           <Route path="/admin/positions" element={guard(me.isAdmin, <AdminPositions />)} />
+          <Route path="/admin/archive" element={guard(canAdmin, <AdminArchive />)} />
           <Route path="/finance" element={<Finance />} />
           <Route path="/finance/pay" element={<Pay />} />
           <Route path="/finance/claim" element={<Expense key="CR" kind="CR" />} />

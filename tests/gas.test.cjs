@@ -9,7 +9,7 @@ function mkSheet(name){ const data=[]; return { data, name,
     setValues(v){ for(let i=0;i<nr;i++){ data[r-1+i]=data[r-1+i]||[]; for(let j=0;j<nc;j++) data[r-1+i][c-1+j]=v[i][j]; } return this },
     getValues(){ const out=[]; for(let i=0;i<nr;i++){ const row=[]; for(let j=0;j<nc;j++) row.push((data[r-1+i]||[])[c-1+j] ?? ''); out.push(row);} return out } } },
   getDataRange(){ return this.getRange(1,1,data.length,Math.max(...data.map(r=>r.length))) },
-  setFrozenRows(){} } }
+  clear(){ data.length=0 }, insertRowsAfter(){}, setFrozenRows(){} } }
 const ss = { getId:()=>'SS', getUrl:()=>'url', getSheets:()=>Object.values(sheets),
   getSheetByName:n=>sheets[n]||null, insertSheet:n=>(sheets[n]=mkSheet(n)), deleteSheet(){} };
 const store = {}; const cache = {}; const files = {}; const pushed = []; const triggers = [];
@@ -18,17 +18,26 @@ let clock = null;
 class FakeDate extends Date { constructor(...a){ if(a.length) super(...a); else super(FakeDate.now()) } static now(){ return clock ?? Date.now() } }
 const put = b => { const id='F'+(Object.keys(files).length+1); files[id]=b; return id };
 const docs = [];
-const folder = () => ({ getId:()=>'FOLDER', createFolder:()=>folder(), createFile:b=>{ const id=put(b); return { getId:()=>id } } });
+// Drive：每個項目記住自己在哪個資料夾，moveTo 才驗得到
+const drive = {}; const reports = {};
+const iter = list => { let i=0; return { hasNext:()=>i<list.length, next:()=>list[i++] } };
+const item = (id, name, parent, isFolder) => drive[id] = { id, name, parent, isFolder, trashed:false, getId:()=>id, getName:()=>drive[id].name, isTrashed:()=>drive[id].trashed, moveTo:f=>{ drive[id].parent=f.getId() },
+  getBlob:()=>files[id], getAs:()=>({ setName(n){ return { name:n, getBytes:()=>[...Buffer.from('PDF')] } } }), makeCopy:(n,f)=>item(put(files[id]), n, f.getId()),
+  createFolder:n=>item('D'+(Object.keys(drive).length+1), n, id, true), createFile:b=>item(put(b), b.name, id),
+  getFolders:()=>iter(kids(id,true)), getFoldersByName:n=>iter(kids(id,true).filter(x=>x.name===n)), getFilesByName:n=>iter(kids(id,false).filter(x=>x.name===n)) };
+const kids = (id, isFolder) => Object.values(drive).filter(x=>x.parent===id && !!x.isFolder===isFolder);
+const tree = id => Object.fromEntries(Object.values(drive).filter(x=>x.parent===id).map(x=>[x.name, x.isFolder ? tree(x.id) : 1]));
+const report = name => { const tabs={ Sheet1:mkSheet('Sheet1') }; const x=item(put({}), name, 'ROOT'); return reports[x.id] = { tabs, getId:()=>x.id, getSheetByName:n=>tabs[n]||null, insertSheet:n=>(tabs[n]=mkSheet(n)), deleteSheet:t=>{ delete tabs[t.name] } } };
 const trigger = name => ({ timeBased(){return this}, everyDays(){return this}, atHour(){return this}, inTimezone(){return this}, after(){return this}, create(){ triggers.push({ getHandlerFunction:()=>name }) } });
 let batches = 0;
 const ctx = {
   console, Date: FakeDate, isNaN, JSON, Math, Set, Error, String, Number, Array, Object,
   PropertiesService:{ getScriptProperties:()=>({ getProperties:()=>({...store}), setProperty:(k,v)=>{store[k]=v} }) },
-  SpreadsheetApp:{ create:()=>ss, openById:()=>ss, flush:()=>{} },
+  SpreadsheetApp:{ create:n=>n==='樂澤居系統資料'?ss:report(n), openById:id=>reports[id]||ss, flush:()=>{} },
   CacheService:{ getScriptCache:()=>({ get:k=>cache[k]??null, getAll:ks=>Object.fromEntries(ks.filter(k=>k in cache).map(k=>[k,cache[k]])), put:(k,v)=>{ if(v.length>1e5) throw new Error('太大'); cache[k]=v }, remove:k=>{delete cache[k]} }) },
   LockService:{ getScriptLock:()=>({ tryLock:()=>true, releaseLock(){} }) },
-  DriveApp:{ createFolder:folder, getFolderById:folder, getFileById:id=>({ getBlob:()=>files[id], moveTo(){}, getAs:()=>({ setName(name){ return { name, getBytes:()=>[...Buffer.from('PDF')] } } }) }) },
-  DocumentApp:{ ParagraphHeading:{TITLE:'t',HEADING1:'1',HEADING2:'2'}, create:()=>{ const lines=[]; const id=put({}); docs.push(lines); const img={ getWidth:()=>900, getHeight:()=>600, setWidth(){return img}, setHeight(){return img} };
+  DriveApp:{ createFolder:n=>item('D'+(Object.keys(drive).length+1), n, 'ROOT', true), getFolderById:id=>drive[id], getFileById:id=>drive[id] },
+  DocumentApp:{ ParagraphHeading:{TITLE:'t',HEADING1:'1',HEADING2:'2'}, create:()=>{ const lines=[]; const id=put({}); item(id,'doc','ROOT'); docs.push(lines); const img={ getWidth:()=>900, getHeight:()=>600, setWidth(){return img}, setHeight(){return img} };
     return { getId:()=>id, saveAndClose(){}, getBody:()=>({ appendParagraph:t=>{ lines.push(t); return { setHeading(){} } }, appendImage:()=>{ lines.push('[圖片]'); return img } }) } } },
   ScriptApp:{ getProjectTriggers:()=>[...triggers], newTrigger:trigger, deleteTrigger:t=>triggers.splice(triggers.indexOf(t),1) },
   Utilities:{ base64Decode:s=>[...Buffer.from(s,'base64')], base64Encode:b=>Buffer.from(b).toString('base64'), newBlob:(bytes,mime,name)=>({ name, mime, getBytes:()=>bytes }), getUuid:()=>crypto.randomUUID(), DigestAlgorithm:{SHA_256:'s'}, Charset:{UTF_8:'u'},
@@ -37,8 +46,8 @@ const ctx = {
   ContentService:{ createTextOutput:t=>({ setMimeType(){ return t } }), MimeType:{JSON:'j'} },
 };
 vm.createContext(ctx);
-const src = ['Code.gs','Db.gs','Households.gs','Finance.gs','Meetings.gs','Lottery.gs','Info.gs'].map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
-vm.runInContext(src + '\n;globalThis.__A = ACTIONS; globalThis.__setup = setup; globalThis.__begin = beginRequest_; globalThis.__save = saveTableCache_; globalThis.__post = doPost; globalThis.__docs = buildPendingDocs; globalThis.__daily = dailyJob; globalThis.__pick = pickLot_; globalThis.__AppError = AppError;', ctx);
+const src = ['Code.gs','Db.gs','Households.gs','Finance.gs','Meetings.gs','Lottery.gs','Info.gs','Archive.gs'].map(f=>fs.readFileSync(dir+'/'+f,'utf8')).join('\n');
+vm.runInContext(src + '\n;globalThis.__A = ACTIONS; globalThis.__setup = setup; globalThis.__begin = beginRequest_; globalThis.__save = saveTableCache_; globalThis.__post = doPost; globalThis.__docs = buildPendingDocs; globalThis.__archive = runArchives; globalThis.__daily = dailyJob; globalThis.__pick = pickLot_; globalThis.__AppError = AppError;', ctx);
 const A = ctx.__A;
 store.ADMIN_USER_IDS = 'Uadmin';
 ctx.__setup();
@@ -409,4 +418,52 @@ assert(same(w,'Uchair'), '建立會議的回應附上會議與列表');
 const steps = [['startMeeting',{}],['setAttendance',{unit:'4-2',present:true}],['setAttendance',{unit:'2-2',present:true,proxyBy:'4-2'}],['saveMinute',{section:'議題決議',group:'',content:'甲',yes:'3',no:'0'}],['setNextMeeting',{text:'明年'}],['setAttendance',{unit:'4-2',present:false}],['adminVoidMeeting',{reason:'測試'}]];
 for (const [action,p] of steps) { const who = action==='adminVoidMeeting' ? 'Uadmin' : 'Uchair'; w = as(who,action,{id:mid,...p}); assert(w.ok && (action==='adminVoidMeeting' || same(w,who)), action+' 的回應和重新讀取的一致'); }
 reads = 0; as('Uchair','meetings'); assert(reads===0, '寫入後的下一次讀取可以用快取');
+}
+
+{
+// 年度歸檔
+const arc = () => Object.values(drive).find(x=>x.name==='樂澤居歸檔');
+const rep = name => Object.values(drive).filter(x=>x.name===name).map(x=>reports[x.id]);
+const rows = (name, tab) => rep(name)[0].tabs[tab].data;
+const bumpAll = () => Object.keys(cache).forEach(k=>delete cache[k]);
+const runs = () => triggers.filter(t=>t.getHandlerFunction()==='runArchives').length;
+const day = d => { clock = Date.parse(d+'T01:00:00Z'); const n = pushed.length; ctx.__daily(); if (runs()) ctx.__archive(); return pushed.slice(n) };
+ctx.UrlFetchApp.fetch = (url,o) => { pushed.push(JSON.parse(o.payload)) };
+call('Uadmin','adminSetPosition',{position:'主任委員',userId:'Uchair'});
+clock = Date.parse('2028-01-05T01:00:00Z'); ctx.__docs(); // 先補完前面測試留下的會議文件
+const main = JSON.stringify(Object.keys(sheets).filter(n=>!['settings','audit'].includes(n)).map(n=>sheets[n].data));
+clock = Date.parse('2027-12-31T01:00:00Z');
+assert(call('Uother2','adminArchive').ERR==='forbidden' && call('Uother2','adminRunArchive',{year:'2027'}).ERR==='forbidden', '一般住戶不能看或執行歸檔');
+assert(call('Uchair','adminRunArchive',{year:'2028'}).ERR==='bad_request' && call('Uchair','adminRunArchive',{year:'x'}).ERR==='bad_request', '不能歸檔未來的年度');
+day('2027-12-31'); assert(!arc(), '年底當天不會自動執行');
+call('Uchair','adminRunArchive',{year:'2027'});
+assert(call('Uchair','adminArchive').years.find(y=>y.year==='2027').status==='running' && call('Uadmin','adminRunArchive',{year:'2027'}).ERR==='conflict', '執行中不能重複排入');
+let n = pushed.length; ctx.__archive();
+const y27 = () => call('Uchair','adminArchive').years.find(y=>y.year==='2027');
+assert(y27().status==='done' && pushed.length===n && !runs(), '手動歸檔完成，不發通知，觸發器移除');
+const t = tree(arc().id)['116 年'];
+assert(Object.keys(t['01-住戶請款收據']).some(k=>/^CR2027/.test(k)) && Object.keys(t['03-會議紀錄']).length===1 && t['116 年帳務總表'] && t['116 年稽核紀錄'], '收據、會議、總表、稽核紀錄都在年度資料夾');
+const sum = Object.fromEntries(rows('116 年帳務總表','總表').slice(1));
+const val = f => rows('116 年帳務總表',f).slice(1).reduce((a,r)=>a+r[7],0);
+assert(sum['年底餘額']===100000+val('收入')-val('支出') && sum['收入合計']===val('收入') && val('收入')>0 && val('支出')>0, '總表餘額和收支明細相符');
+assert(sum['年底餘額']===call('Uchair','financeHome').balance, '年底餘額和系統顯示的公基金餘額相同');
+assert(!Object.values(rep('116 年帳務總表')[0].tabs).some(x=>x.data.some(r=>r.some(c=>/^\d{10,}$/.test(String(c))))), '總表不含完整帳號');
+const cr = sheets.expenses.data.slice(1).find(r=>/^CR/.test(r[0]) && r[12] && r[13]==='closed');
+assert(!!cr && !call('Uchair','receipt',{id:cr[0],index:0}).ERR, '歸檔後系統裡仍能看收據');
+assert(day('2028-01-01').some(m=>/116 年.*歸檔完成/.test(m.messages[0].text)), '隔年 1 月自動再整理並通知委員');
+assert(day('2028-01-02').length===0 && !runs(), '完成後不再重跑');
+assert(rep('116 年帳務總表').length===1 && Object.values(drive).filter(x=>x.name==='116 年').length===1, '重複執行更新同一份');
+{ const m = sheets.meetings.data.slice(1).find(r=>r[3].startsWith('2027') && r[8]==='final'), keep = m.slice(13,15); m[13]=m[14]=''; bumpAll();
+call('Uchair','adminRunArchive',{year:'2027'}); ctx.__archive(); assert(m[14] && y27().waiting.length===0, '定稿但缺文件的會議會先補產生'); m[13]=keep[0]; m[14]=keep[1]; bumpAll(); }
+const last = sheets.lotteries.data.slice(1).find(r=>r[3]==='closed');
+clock = Date.parse(last[1]+'-12-31T01:00:00Z'); call('Uchair','adminRunArchive',{year:last[1]}); ctx.__archive();
+const roc = last[1]-1911+' 年', lt = tree(arc().id)[roc]['04-機車格抽籤'];
+assert(lt[roc+'機車格抽籤紀錄'] && rows(roc+'機車格抽籤紀錄','目前結果').length===13 && rows(roc+'機車格抽籤紀錄','抽籤與異動').length>12, '抽籤結果與過程');
+const get = ctx.DriveApp.getFolderById; ctx.DriveApp.getFolderById = id => { if(id===store.MEETING_FOLDER_ID) throw new Error('Drive 錯誤'); return get(id) };
+n = pushed.length; call('Uchair','adminRunArchive',{year:'2027'}); ctx.__archive();
+assert(y27().status==='failed' && y27().errors.join()==='會議紀錄' && y27().counts.payments>0 && pushed.slice(n).some(m=>/系統錯誤/.test(m.messages[0].text)), '單項失敗時其他照做並通知管理員');
+ctx.DriveApp.getFolderById = get;
+call('Uchair','adminRunArchive',{year:'2027'}); clock += 11*60e3; assert(y27().status==='failed' && y27().errors[0]==='執行中斷', '中斷後可以重跑');
+call('Uchair','adminRunArchive',{year:'2027'}); ctx.__archive(); assert(y27().status==='done', '重跑後完成');
+assert(main===JSON.stringify(Object.keys(sheets).filter(n=>!['settings','audit'].includes(n)).map(n=>sheets[n].data)), '歸檔不改動資料試算表的內容');
 }

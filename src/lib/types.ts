@@ -167,6 +167,21 @@ export const EXPENSE_ITEMS = ['清潔費', '維修費', '耗材費', '電梯保�
 export type IssuedCode = { unit: string; code: string }
 
 /** 前端呼叫的所有 API；名稱與參數對應 gas/Code.gs 的 ACTIONS */
+export type ArchiveYear = {
+  year: string
+  status: 'none' | 'running' | 'done' | 'failed'
+  finishedAt: string
+  /** Drive 資料夾，要登入社區公用 Google 帳號才打得開 */
+  url: string
+  counts: { claims?: number; vendors?: number; meetings?: number; lotteries?: number; payments?: number; expenses?: number; audit?: number } | null
+  /** 還沒定稿或缺文件、這次沒有歸檔的會議 */
+  waiting: string[]
+  /** 失敗的項目 */
+  errors: string[]
+}
+
+export type Archive = { firstAutoYear: number; years: ArchiveYear[] }
+
 export type Api = {
   me: () => Me
   /** 一次讀取多項，只接受讀取的動作 */
@@ -186,6 +201,8 @@ export type Api = {
   adminResetHousehold: (p: { unit: string; confirm: string }) => { unit: string; code: string; removedCount: number }
   adminPositions: () => AdminPositions
   adminSetPosition: (p: { position: Position; userId: string }) => { position: Position; name: string; unit: string }
+  adminArchive: () => Archive
+  adminRunArchive: (p: { year: string }) => Archive
   financeHome: () => FinanceHome
   ledger: (p: { year: string }) => Ledger
   entryDetail: (p: { id: string }) => EntryDetail

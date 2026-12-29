@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Link } from 'react-router-dom'
-import { Bike, Building2, ChevronRight, CircleCheck, ClipboardList, ContactRound, DoorOpen, HandCoins, KeyRound, ReceiptText, Users, UserCog, UsersRound, type LucideIcon } from 'lucide-react'
+import { Archive, Bike, Building2, ChevronRight, CircleCheck, ClipboardList, ContactRound, DoorOpen, HandCoins, KeyRound, ReceiptText, Users, UserCog, UsersRound, type LucideIcon } from 'lucide-react'
 import { EntryList } from '@/components/EntryList'
 import { LinkRow } from '@/components/LinkRow'
 import { ViewSwitch } from '@/components/ViewSwitch'
@@ -210,6 +210,7 @@ function ResidentHome({ me, home, meetings, parking }: HomeProps) {
             <>
               <LinkRow to="/admin/households" title="住戶登記管理" desc="發放登記碼、房屋買賣重設" icon={KeyRound} />
               <LinkRow to="/admin/positions" title="委員職位設定" desc="指定主委、財委、監委" icon={UserCog} />
+              <LinkRow to="/admin/archive" title="年度歸檔" desc="每年的帳務、收據、會議與抽籤紀錄" icon={Archive} />
             </>
           )}
         </div>
@@ -258,6 +259,7 @@ function CommitteeHome({ me, home, meetings, parking }: HomeProps) {
           <LinkRow to="/meetings" title="會議管理" desc="建立會議、紀錄定稿" icon={UsersRound} />
           <LinkRow to="/info" title="社區資訊" desc="更新柵門密碼、廠商、匯款帳戶" icon={Building2} />
           <LinkRow to="/parking" title="抽籤管理" desc="開始與結束抽籤、核准交換" icon={Bike} />
+          {canManage && <LinkRow to="/admin/archive" title="年度歸檔" desc="每年的帳務、收據、會議與抽籤紀錄" icon={Archive} />}
         </div>
       </Section>
     </>

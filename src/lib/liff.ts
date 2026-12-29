@@ -62,6 +62,12 @@ export function closeLiffWindow() {
   if (LIFF_ID && liff.isInClient()) liff.closeWindow()
 }
 
+/** 用手機預設的瀏覽器開啟，例如需要登入 Google 的 Drive 資料夾（LINE 內建瀏覽器不能登入） */
+export function openExternal(url: string) {
+  if (LIFF_ID && liff.isInClient()) liff.openWindow({ url, external: true })
+  else window.open(url, '_blank', 'noopener')
+}
+
 export const LIFF_URL = LIFF_ID ? `https://liff.line.me/${LIFF_ID}` : null
 
 /** 產生可分享的 LIFF 連結（在 LINE 裡打開會自動登入）；開發模式回傳目前網址 */

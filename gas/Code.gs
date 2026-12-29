@@ -11,6 +11,7 @@
  *   DEVELOPER_LINE_USER_ID  開發者 userId（錯誤通知）
  *   SHEET_ID、CODE_SALT     由 setup() 自動建立，不需手動填
  *   RECEIPT_FOLDER_ID、MEETING_FOLDER_ID   收據與會議資料夾，同樣由 setup() 建立
+ *   ARCHIVE_FOLDER_ID       年度歸檔資料夾，第一次歸檔時自動建立
  */
 
 const props = {
@@ -95,6 +96,8 @@ const ACTIONS = {
   adminResetHousehold: (user, p) => adminResetHousehold_(user, p),
   adminPositions: (user) => adminPositions_(user),
   adminSetPosition: (user, p) => adminSetPosition_(user, p),
+  adminArchive: (user) => adminArchive_(user),
+  adminRunArchive: (user, p) => adminRunArchive_(user, p),
 
   // 財務
   financeHome: (user) => financeHome_(user),

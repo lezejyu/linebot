@@ -521,10 +521,10 @@ function notify_(userIds, title, id, item, amount) {
   pushAll_(userIds, text);
 }
 
-/** 每天早上由觸發器執行。兩種提醒互不影響 */
+/** 每天早上由觸發器執行。各項工作互不影響 */
 function dailyJob() {
   beginRequest_();
-  [feeReminders_, meetingReminders_, buildPendingDocs].forEach((job) => {
+  [feeReminders_, meetingReminders_, buildPendingDocs, yearlyArchive_].forEach((job) => {
     try {
       job();
     } catch (err) {
